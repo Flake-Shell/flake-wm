@@ -1,3 +1,10 @@
+flakewm (3.0.6-gxde12) lizhi; urgency=medium
+
+  * startflakewm 的 XDG_SESSION_DESKTOP 改为 GXDE（原 Deepin），与
+    XDG_CURRENT_DESKTOP=GXDE 保持一致
+
+ -- shenmo <shenmo@spark-app.store>  Sun, 29 Nov 2026 12:50:00 +0800
+
 flakewm (3.0.6-gxde11) lizhi; urgency=medium
 
   * gxde-flakewm 会话显示名称改为 GXDE（原 gxde-flakewm）
