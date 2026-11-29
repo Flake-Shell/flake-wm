@@ -1,5 +1,5 @@
 [Desktop Entry]
-Name=gxde-flakewm
+Name=GXDE
 Comment=GXDE desktop on flakewm
 Exec=/usr/bin/startflakewm
 TryExec=/usr/bin/flakewm
