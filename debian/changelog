@@ -1,3 +1,11 @@
+flakewm (3.0.6-gxde14) lizhi; urgency=medium
+
+  * 修复通过任务栏、窗口列表、xdg-activation 等途径激活窗口时只置顶、
+    不移动键盘焦点，导致输入仍进入原窗口的问题：栈叠模式的窗口激活流程
+    统一调用 view_set_focus，焦点跟随被激活窗口（有模态子窗口时聚焦模态框）
+
+ -- shenmo <shenmo@spark-app.store>  Wed, 02 Dec 2026 00:19:05 +0800
+
 flakewm (3.0.6-gxde13) lizhi; urgency=medium
 
   * 修复 Wayland 截图（grim 等 wlr-screencopy 客户端）生成的 PNG 全透明：
