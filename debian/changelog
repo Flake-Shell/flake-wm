@@ -1,3 +1,11 @@
+flakewm (3.0.6-gxde13) lizhi; urgency=medium
+
+  * 修复 Wayland 截图（grim 等 wlr-screencopy 客户端）生成的 PNG 全透明：
+    输出缓冲是 XRGB，shm 回读成 ARGB 时 alpha 字节保持 0，现按格式强制
+    置为不透明，截图在普通看图软件里不再显示为白图
+
+ -- shenmo <shenmo@spark-app.store>  Tue, 01 Dec 2026 23:06:00 +0800
+
 flakewm (3.0.6-gxde12) lizhi; urgency=medium
 
   * startflakewm 的 XDG_SESSION_DESKTOP 改为 GXDE（原 Deepin），与
