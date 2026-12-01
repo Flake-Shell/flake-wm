@@ -1,4 +1,5 @@
 #include <assert.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <drm_fourcc.h>
 #include <wlr/interfaces/wlr_output.h>
@@ -220,6 +221,36 @@ static bool frame_shm_copy(struct wlr_screencopy_frame_v1 *frame,
 	});
 
 	wlr_texture_destroy(texture);
+
+	// The output buffer is opaque, but reading it back into an alpha format
+	// leaves the alpha byte at zero (the source is XRGB).  A screencopy PNG
+	// then decodes as fully transparent, which viewers show as a blank image.
+	// Force the captured surface opaque; screencopy has no alpha semantics.
+	if (ok) {
+		size_t alpha_offset;
+		switch (format) {
+		case DRM_FORMAT_ARGB8888:
+		case DRM_FORMAT_ABGR8888:
+			alpha_offset = 3;
+			break;
+		case DRM_FORMAT_RGBA8888:
+		case DRM_FORMAT_BGRA8888:
+			alpha_offset = 0;
+			break;
+		default:
+			alpha_offset = SIZE_MAX;
+			break;
+		}
+		if (alpha_offset != SIZE_MAX) {
+			for (int row = 0; row < frame->box.height; ++row) {
+				uint8_t *pixel = (uint8_t *)data + (size_t)row * stride
+					+ alpha_offset;
+				for (int col = 0; col < frame->box.width; ++col, pixel += 4) {
+					*pixel = 0xFF;
+				}
+			}
+		}
+	}
 
 out:
 	wlr_buffer_end_data_ptr_access(frame->buffer);
