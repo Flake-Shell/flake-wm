@@ -160,8 +160,10 @@ static void stack_mode_view_activate(struct view *view)
     }
 
     struct view *descendant = view_find_descendant_modal(view);
-    view_do_activate(descendant ? descendant : view);
+    struct view *target = descendant ? descendant : view;
+    view_do_activate(target);
     view_raise_to_top(view, true);
+    view_set_focus(target, input_manager_get_default_seat());
 }
 
 static void stack_mode_view_show_menu(struct view *view, struct seat *seat, int x, int y)
