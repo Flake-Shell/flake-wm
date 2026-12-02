@@ -47,6 +47,7 @@ static void text_input_enable(struct wl_client *client, struct wl_resource *reso
     }
 
     text_input->enabled = true;
+    text_input->state_changed = true;
     wl_signal_emit_mutable(&text_input->events.enable, NULL);
 }
 
@@ -89,10 +90,19 @@ static void text_input_set_surrounding_text(struct wl_client *client, struct wl_
         return;
     }
 
-    free(text_input->surrounding.text);
-    text_input->surrounding.text = strdup(text);
-    if (!text_input->surrounding.text) {
-        wl_client_post_no_memory(client);
+    if (!text_input->surrounding.text || strcmp(text_input->surrounding.text, text) != 0) {
+        char *copy = strdup(text);
+        if (!copy) {
+            wl_client_post_no_memory(client);
+            return;
+        }
+        free(text_input->surrounding.text);
+        text_input->surrounding.text = copy;
+        text_input->state_changed = true;
+    }
+    if (text_input->surrounding.cursor != (uint32_t)cursor ||
+        text_input->surrounding.anchor != (uint32_t)anchor) {
+        text_input->state_changed = true;
     }
     text_input->surrounding.cursor = cursor;
     text_input->surrounding.anchor = anchor;
@@ -108,9 +118,14 @@ static void text_input_set_content_type(struct wl_client *client, struct wl_reso
     }
 
     /* convert text_input_v2 to text_input_v3 */
+    if (purpose > ZWP_TEXT_INPUT_V2_CONTENT_PURPOSE_PASSWORD) {
+        purpose++;
+    }
+    if (text_input->content_type.hint != hint || text_input->content_type.purpose != purpose) {
+        text_input->state_changed = true;
+    }
     text_input->content_type.hint = hint;
-    text_input->content_type.purpose =
-        purpose > ZWP_TEXT_INPUT_V2_CONTENT_PURPOSE_PASSWORD ? purpose + 1 : purpose;
+    text_input->content_type.purpose = purpose;
     text_input->content_type.pending = true;
 }
 
@@ -122,10 +137,11 @@ static void text_input_set_cursor_rectangle(struct wl_client *client, struct wl_
         return;
     }
 
-    text_input->cursor_rectangle.x = x;
-    text_input->cursor_rectangle.y = y;
-    text_input->cursor_rectangle.width = width;
-    text_input->cursor_rectangle.height = height;
+    const struct wlr_box rectangle = { .x = x, .y = y, .width = width, .height = height };
+    if (!wlr_box_equal(&text_input->cursor_rectangle, &rectangle)) {
+        text_input->state_changed = true;
+        text_input->cursor_rectangle = rectangle;
+    }
 }
 
 static void text_input_set_preferred_language(struct wl_client *client,
@@ -146,7 +162,12 @@ static void text_input_update_state(struct wl_client *client, struct wl_resource
     }
 
     text_input->serial = serial;
-    wl_signal_emit_mutable(&text_input->events.commit, NULL);
+    /* Qt can resend identical state after receiving a preedit. Forwarding it
+     * again makes the input method send the same preedit back indefinitely. */
+    if (text_input->state_changed || reason != ZWP_TEXT_INPUT_V2_UPDATE_STATE_CHANGE) {
+        wl_signal_emit_mutable(&text_input->events.commit, NULL);
+    }
+    text_input->state_changed = false;
 
     text_input->surrounding.pending = false;
     text_input->content_type.pending = false;
@@ -308,21 +329,30 @@ void text_input_v2_send_leave(struct text_input_v2 *text_input)
 void text_input_v2_send_preedit_string(struct text_input_v2 *text_input, const char *text,
                                        int32_t cursor_begin)
 {
+    /* An input method can acknowledge state without sending a preedit request.
+     * Only an explicit empty string should clear the client's composition. */
+    if (!text) {
+        return;
+    }
+
     zwp_text_input_v2_send_preedit_cursor(text_input->resource, cursor_begin);
-    zwp_text_input_v2_send_preedit_styling(text_input->resource, 0, text ? strlen(text) : 0,
+    zwp_text_input_v2_send_preedit_styling(text_input->resource, 0, strlen(text),
                                            ZWP_TEXT_INPUT_V2_PREEDIT_STYLE_DEFAULT);
-    zwp_text_input_v2_send_preedit_string(text_input->resource, text ? text : "", "");
+    zwp_text_input_v2_send_preedit_string(text_input->resource, text, "");
 }
 
-void text_input_v2_send_commit_string(struct text_input_v2 *text_input, const char *text)
+void text_input_v2_send_edit(struct text_input_v2 *text_input, const char *commit,
+                             const char *preedit, int32_t cursor_begin,
+                             uint32_t before_length, uint32_t after_length)
 {
-    zwp_text_input_v2_send_commit_string(text_input->resource, text);
-}
-
-void text_input_v2_send_delete_surrounding_text(struct text_input_v2 *text_input, const char *text,
-                                                uint32_t before_length, uint32_t after_length)
-{
-    zwp_text_input_v2_send_delete_surrounding_text(
-        text_input->resource, strlen(text) - before_length, after_length + before_length);
-    text_input_v2_send_commit_string(text_input, text);
+    bool deleting = before_length || after_length;
+    if (deleting) {
+        zwp_text_input_v2_send_delete_surrounding_text(text_input->resource,
+                                                      before_length, after_length);
+    }
+    /* Committing clears the old composition. Send any new preedit after it. */
+    if (commit || (deleting && !preedit)) {
+        zwp_text_input_v2_send_commit_string(text_input->resource, commit ? commit : "");
+    }
+    text_input_v2_send_preedit_string(text_input, preedit, cursor_begin);
 }

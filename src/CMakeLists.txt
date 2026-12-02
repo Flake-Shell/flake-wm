@@ -684,3 +684,11 @@ if(WLCOM_LIBKYWC)
     message(WARNING "Qt 6 Quick was not found; the KWin shim will not be built")
   endif()
 endif()
+
+add_executable(text-input-state-test
+  "${PROJECT_SOURCE_DIR}/tests/text-input-state.c"
+  input/text_input_v1.c)
+target_include_directories(text-input-state-test PRIVATE "${PROJECT_SOURCE_DIR}/include")
+target_link_libraries(text-input-state-test PRIVATE wlcom-protocols Wlroots::wlroots
+  PkgConfig::WAYLAND_SERVER)
+add_test(NAME text-input-state COMMAND text-input-state-test)

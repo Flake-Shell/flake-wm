@@ -313,11 +313,17 @@ void text_input_v1_send_leave(struct text_input_v1 *text_input)
 void text_input_v1_send_preedit_string(struct text_input_v1 *text_input, const char *text,
                                        int32_t cursor_begin)
 {
+    /* An input method can acknowledge state without sending a preedit request.
+     * Only an explicit empty string should clear the client's composition. */
+    if (!text) {
+        return;
+    }
+
     zwp_text_input_v1_send_preedit_cursor(text_input->resource, cursor_begin);
-    zwp_text_input_v1_send_preedit_styling(text_input->resource, 0, text ? strlen(text) : 0,
+    zwp_text_input_v1_send_preedit_styling(text_input->resource, 0, strlen(text),
                                            ZWP_TEXT_INPUT_V1_PREEDIT_STYLE_DEFAULT);
     zwp_text_input_v1_send_preedit_string(text_input->resource, text_input->serial,
-                                          text ? text : "", "");
+                                          text, "");
 }
 
 void text_input_v1_send_commit_string(struct text_input_v1 *text_input, const char *text)

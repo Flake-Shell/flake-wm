@@ -164,7 +164,7 @@ wayland协议支持情况
 | wl_eglstream_controller    |    no    | 2    |
 | zwp_input_method_manager_v2 |    1     |      |
 | zwp_virtual_keyboard_manager_v1 |    1     |      |
-| zwp_text_input_manager_v2  |    1     |      |
+| zwp_text_input_manager_v2  |    1     | 保留编辑框选区，忽略重复的 change 更新，按协议顺序转发删除、上屏与预编辑 |
 | qt_surface_extension       |    no    | 1    |
 | gtk_shell1                 |    no    | 5    |
 | vicinae_hotkey_manager_v1  |    1     | 与合成器快捷键冲突的组合会被拒绝 |

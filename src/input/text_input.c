@@ -516,17 +516,11 @@ static void handle_input_method_commit(struct wl_listener *listener, void *data)
         }
         wlr_text_input_v3_send_done(text_input->text_input_v3);
     } else if (text_input->text_input_v2) {
-        text_input_v2_send_preedit_string(text_input->text_input_v2, context->current.preedit.text,
-                                          context->current.preedit.cursor_begin);
-        if (context->current.commit_text) {
-            text_input_v2_send_commit_string(text_input->text_input_v2,
-                                             context->current.commit_text);
-        }
-        if (context->current.delete.before_length || context->current.delete.after_length) {
-            text_input_v2_send_delete_surrounding_text(
-                text_input->text_input_v2, context->current.preedit.text,
-                context->current.delete.before_length, context->current.delete.after_length);
-        }
+        text_input_v2_send_edit(text_input->text_input_v2, context->current.commit_text,
+                                context->current.preedit.text,
+                                context->current.preedit.cursor_begin,
+                                context->current.delete.before_length,
+                                context->current.delete.after_length);
     } else {
         text_input_v1_send_preedit_string(text_input->text_input_v1, context->current.preedit.text,
                                           context->current.preedit.cursor_begin);

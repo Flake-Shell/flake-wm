@@ -35,6 +35,7 @@ struct text_input_v2 {
 
     uint32_t serial;
     bool enabled;
+    bool state_changed;
 
     struct {
         struct wl_signal enable;
@@ -65,9 +66,8 @@ void text_input_v2_send_leave(struct text_input_v2 *text_input);
 void text_input_v2_send_preedit_string(struct text_input_v2 *text_input, const char *text,
                                        int32_t cursor_begin);
 
-void text_input_v2_send_commit_string(struct text_input_v2 *text_input, const char *text);
-
-void text_input_v2_send_delete_surrounding_text(struct text_input_v2 *text_input, const char *text,
-                                                uint32_t before_length, uint32_t after_length);
+void text_input_v2_send_edit(struct text_input_v2 *text_input, const char *commit,
+                             const char *preedit, int32_t cursor_begin,
+                             uint32_t before_length, uint32_t after_length);
 
 #endif /* _TEXT_INPUT_V2_H_ */
