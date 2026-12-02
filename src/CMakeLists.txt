@@ -267,7 +267,7 @@ target_sources(flakewm PRIVATE
   render/opengl/egl.c
   render/opengl/pass.c
   render/opengl/renderer.c
-  render/opengl/texture.c
+  render/opengl/texture/texture.cc
 )
 
 wlcom_embed_files(flakewm SUFFIX _str FILES
@@ -535,6 +535,7 @@ target_link_libraries(flakewm PRIVATE
   absl::log_sink
   absl::log_sink_registry
   absl::raw_logging_internal
+  absl::strings
   wlcom-protocols
   Wlroots::wlroots
   PkgConfig::WAYLAND_SERVER

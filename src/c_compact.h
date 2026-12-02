@@ -21,11 +21,23 @@
 #ifndef SRC_C_COMPACT_H_
 #define SRC_C_COMPACT_H_
 
+// The renderer headers, and <wlr/render/color.h> that they include, declare
+// array parameters as float m[static 9], a C99 form that C++ does not know.
+// The word static is dropped while they are read. They use static nowhere
+// else, and the system headers that they include come first, so that those
+// never see that macro.
+#include <epoxy/egl.h>
+#include <epoxy/gl.h>
+#include <pixman.h>
+#include <stddef.h>
+#include <time.h>
+#include <wayland-server-core.h>
+#include <wayland-server-protocol.h>
+
 #if defined(HAVE_XWAYLAND) && HAVE_XWAYLAND
 // <wlr/xwayland.h> has a struct member named class, which is renamed below
 // while it is read. The system headers that it includes come first, so that
 // they and the C++ library headers they pull in never see that macro.
-#include <wayland-server-core.h>
 #include <xcb/xcb.h>
 #endif
 
@@ -36,6 +48,11 @@ extern "C" {
 #include <wlr/types/wlr_data_device.h>
 #include <wlr/types/wlr_primary_selection.h>
 #include <wlr/types/wlr_seat.h>
+
+#define static  // NOLINT
+#include "include/render/opengl.h"
+#include "include/render/pixel_format.h"
+#undef static
 
 #include "include/server.h"
 #include "include/util/debug.h"

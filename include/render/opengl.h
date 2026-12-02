@@ -15,6 +15,8 @@
 
 #include "egl.h"
 #include "pass.h"
+/* the texture functions, see src/render/opengl/texture/texture.h */
+#include "src/render/opengl/texture/texture.h"
 
 struct ky_opengl_rect_ex_shader {
     GLuint program;
@@ -174,27 +176,10 @@ ky_opengl_render_pass_signal_sample(struct wlr_render_pass *render_pass);
 struct ky_opengl_render_pass *
 ky_opengl_render_pass_from_wlr_render_pass(struct wlr_render_pass *wlr_pass);
 
-struct wlr_texture *ky_opengl_texture_from_buffer(struct wlr_renderer *wlr_renderer,
-                                                  struct wlr_buffer *buffer);
-
 bool wlr_buffer_is_wayland_buffer(struct wlr_buffer *buffer);
 
 struct wlr_texture *wlr_texture_from_wayland_buffer(struct ky_opengl_renderer *renderer,
                                                     struct wlr_buffer *buffer);
-
-struct ky_opengl_texture *ky_opengl_texture_create(struct ky_opengl_renderer *renderer,
-                                                   uint32_t width, uint32_t height);
-
-bool ky_opengl_texture_invalidate(struct ky_opengl_texture *texture);
-
-void ky_opengl_texture_destroy(struct ky_opengl_texture *texture);
-
-struct ky_opengl_texture *ky_opengl_texture_from_wlr_texture(struct wlr_texture *wlr_texture);
-
-bool wlr_texture_is_opengl(struct wlr_texture *wlr_texture);
-
-void ky_opengl_texture_get_attribs(struct wlr_texture *texture,
-                                   struct ky_opengl_texture_attribs *attribs);
 
 void ky_opengl_render_pass_add_texture(struct wlr_render_pass *wlr_pass,
                                        const struct ky_render_texture_options *options);
