@@ -11,6 +11,10 @@
 
 #include "server.h"
 #include "view/view.h"
+/* implemented in C++, see the headers */
+#include "src/shell/gxde/multitasking/launcher_interface/launcher_interface.h"
+#include "src/shell/gxde/multitasking/multitask_view/multitask_view.h"
+#include "src/shell/gxde/multitasking/present_windows/present_windows.h"
 
 struct view_mode_interface {
     const char *name;
@@ -146,33 +150,8 @@ bool maximize_switcher_create(struct view_manager *view_manager);
 
 bool window_switcher_create(struct view_manager *view_manager);
 
-bool multitask_view_create(struct view_manager *view_manager);
-
-bool multitask_view_toggle(void);
-
-bool present_windows_create(struct view_manager *view_manager);
-
-bool present_windows_toggle(void);
-
-/* Present only the given views (by uuid).  An empty list is invalid; use
- * present_windows_toggle() for the every-window overview. */
-bool present_windows_show_uuids(const char *const *uuids, size_t count);
-
-/* Portal (drag & drop) mode: the overview stays a pure visual layer, the
- * wlr drag keeps the pointer and the caller drives the drag focus. */
-bool present_windows_portal_begin(void);
-void present_windows_portal_end(void);
-bool present_windows_portal_active(void);
-bool present_windows_portal_in_area(int x, int y);
-void present_windows_portal_set_reserved(int x, int y, int w, int h);
-struct view *present_windows_portal_view_at(double lx, double ly, double *sx, double *sy);
-size_t present_windows_portal_item_count(void);
-struct view *present_windows_portal_item(size_t index, struct kywc_box *box);
-
 /* gxde portal module: D-Bus interface, drag tracking and native drop. */
 void portal_create(struct view_manager *view_manager);
-
-bool multitask_launcher_interface_create(void);
 
 void modal_create(struct view *view);
 
@@ -334,9 +313,9 @@ bool treeland_color_scheme_create(void);
 /* Per-window shadow/border overrides, driven by
  * treeland_personalization_window_context_v1 */
 void ssd_set_shadow_override(struct kywc_view *kywc_view, bool enabled, int radius, int offset_x,
-                             int offset_y, const float color[static 4]);
+                             int offset_y, const float color[4]);
 void ssd_set_border_override(struct kywc_view *kywc_view, bool enabled, int width,
-                             const float color[static 4]);
+                             const float color[4]);
 
 #if HAVE_KDE_SLIDE
 bool kde_slide_manager_create(struct server *server);

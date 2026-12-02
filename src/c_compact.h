@@ -33,6 +33,7 @@
 #include <time.h>
 #include <wayland-server-core.h>
 #include <wayland-server-protocol.h>
+#include <xkbcommon/xkbcommon.h>
 
 #if defined(HAVE_XWAYLAND) && HAVE_XWAYLAND
 // <wlr/xwayland.h> has a struct member named class, which is renamed below
@@ -54,12 +55,24 @@ extern "C" {
 #include "include/render/pixel_format.h"
 #undef static
 
+#include "include/input/cursor.h"
+#include "include/input/input.h"
+#include "include/input/keyboard.h"
+#include "include/input/seat.h"
+#include "include/kywc/binding.h"
+#include "include/output.h"
+#include "include/painter.h"
+#include "include/scene/thumbnail.h"
 #include "include/server.h"
+#include "include/util/dbus.h"
 #include "include/util/debug.h"
+#include "include/util/file.h"
 #include "include/util/limit.h"
 #include "include/util/logger.h"
 #include "include/util/spawn.h"
+#include "include/view/workspace.h"
 #include "include/xwayland.h"
+#include "src/view/view_p.h"
 #if defined(HAVE_XWAYLAND) && HAVE_XWAYLAND
 #define class class_  // NOLINT(readability-identifier-naming)
 #include <wlr/xwayland.h>
