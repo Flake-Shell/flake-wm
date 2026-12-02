@@ -2,6 +2,11 @@
 
 Instructions for working in the `flakewm` repository.
 
+## WLROOTS GUIDELINES
+YOU ARE PROHIBITED TO DO ANY MODIFICATIONS TO `libs/wlroots`. YOU CAN'T DO ANY MODIFICATIONS TO ANY VENDORED LIBRARIES UNDER `libs`. KEEP WLROOTS STRICTLY VENDORED AS-IS.
+
+Modifying Wlroots will increase the audit burden when upgrading Wlroots in the future so you are DEFINITELY PROHIBITED TO DO THAT. ANY MERGE REQUEST/PULL REQUEST WITH MODIFIED WLROOTS SINCE DEC 01, 2026 19:00 UTC -0600 WILL BE REJECTED/FORCE RESET.
+
 ## Coding Guidelines
 > **WARN**: This part is manually modified by CharOfString. DO NOT MIDIFY THIS SECTION.
 
