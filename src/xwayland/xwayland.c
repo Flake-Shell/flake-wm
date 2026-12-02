@@ -603,7 +603,7 @@ static void handle_server_destroy(struct wl_listener *listener, void *data)
     wl_list_remove(&xwayland->theme_update.link);
     wl_list_remove(&xwayland->icon_update.link);
     xwayland_xsettings_destroy(xwayland);
-    xwayland_selection_reset(xwayland);
+    xwayland_selection_destroy(xwayland);
     free(xwayland);
     xwayland = NULL;
 }
@@ -884,12 +884,19 @@ bool xwayland_server_create(struct server *server)
         return false;
     }
 
+    if (!xwayland_selection_create(xwayland)) {
+        kywc_log(KYWC_ERROR, "cannot create xwayland selection state");
+        wlr_xwayland_destroy(xwayland->wlr_xwayland);
+        free(xwayland);
+        xwayland = NULL;
+        return false;
+    }
+
     xwayland->scale = 1.0;
     xwayland->server = server;
     wl_signal_init(&xwayland->ready_event);
     wl_list_init(&xwayland->surfaces);
     wl_list_init(&xwayland->unmanaged_surfaces);
-    xwayland_selection_init(xwayland);
     xwayland->wlr_xwayland->user_event_handler = xwayland_handle_event;
 
     xwayland->new_xwayland_surface.notify = handle_new_xwayland_surface;

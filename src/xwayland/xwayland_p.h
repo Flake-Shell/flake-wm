@@ -13,18 +13,11 @@
 #include <kywc/log.h>
 
 #include "xwayland.h"
+#include "src/xwayland/selection/selection.h"
 
 struct kywc_box;
 struct xsettings_manager;
-
-/* An X11 selection (CLIPBOARD or PRIMARY) as XWM proxies it, see selection.c */
-struct xwayland_proxied_selection {
-    /* the owner is one of our windows: XWM serves a Wayland source to X11 */
-    bool owned;
-    /* seat source at the time XWM took ownership, NULL once destroyed */
-    void *source;
-    struct wl_listener source_destroy;
-};
+struct xwayland_selection;
 
 /**
  * window type that for windows not OR
@@ -163,8 +156,8 @@ struct xwayland_server {
     // TODO: multiple drags
     struct xwayland_drag_x11 *drag_x11;
 
-    struct xwayland_proxied_selection clipboard;
-    struct xwayland_proxied_selection primary;
+    /* see src/xwayland/selection/selection.h */
+    struct xwayland_selection *selection;
 
     struct xsettings_manager *xsettings;
     struct wl_listener theme_update;
@@ -248,26 +241,6 @@ data_device_manager_dnd_action_from_atom(enum atom_name atom);
 
 xcb_atom_t data_device_manager_dnd_action_to_atom(enum wl_data_device_manager_dnd_action action);
 
-// selection
-void xwayland_selection_init(struct xwayland_server *xwayland);
-
-void xwayland_selection_reset(struct xwayland_server *xwayland);
-
-int xwayland_handle_selection_event(struct xwayland_server *xwayland, xcb_generic_event_t *event);
-
-void xwayland_create_seletion_window(struct xwayland_server *xwayland, xcb_window_t *window,
-                                     int16_t x, int16_t y, uint16_t width, uint16_t height);
-
-void xwayland_map_selection_window(struct xwayland_server *xwayland, xcb_window_t window,
-                                   struct kywc_box *box, bool map);
-
-struct xwayland_data_transfer *xwayland_data_transfer_create(struct xwayland_drag_x11 *drag_x11,
-                                                             const char *mime_type, int fd);
-
-void xwayland_data_transfer_destroy(struct xwayland_data_transfer *transfer);
-
-struct xwayland_data_transfer *
-xwayland_data_transfer_find_by_type(struct xwayland_drag_x11 *drag_x11, const char *mime_type);
 
 // drag_x11
 bool xwayland_is_dragging_x11(struct xwayland_server *xwayland);

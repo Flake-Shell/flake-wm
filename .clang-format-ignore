@@ -15,4 +15,5 @@ tools/flakectl/hyprutils/**
 !src/c_compact.h
 !src/misc/**/*.h
 !src/util/kywc_log_sink.h
+!src/xwayland/selection/*.h
 !src/shell/gxde/kwin_shim/**/*.h

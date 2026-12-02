@@ -474,7 +474,7 @@ if(HAVE_XWAYLAND)
   target_sources(flakewm PRIVATE
     xwayland/dnd.c
     xwayland/drag_x11.c
-    xwayland/selection.c
+    xwayland/selection/selection.cc
     xwayland/unmanaged.c
     xwayland/view.c
     xwayland/xsettings.c
@@ -527,6 +527,7 @@ target_include_directories(flakewm PRIVATE
 )
 
 target_link_libraries(flakewm PRIVATE
+  absl::check
   absl::log
   absl::log_entry
   absl::log_globals

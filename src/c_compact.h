@@ -21,16 +21,35 @@
 #ifndef SRC_C_COMPACT_H_
 #define SRC_C_COMPACT_H_
 
+#if defined(HAVE_XWAYLAND) && HAVE_XWAYLAND
+// <wlr/xwayland.h> has a struct member named class, which is renamed below
+// while it is read. The system headers that it includes come first, so that
+// they and the C++ library headers they pull in never see that macro.
+#include <wayland-server-core.h>
+#include <xcb/xcb.h>
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 // IWYU pragma: begin_exports
+#include <wlr/types/wlr_data_device.h>
+#include <wlr/types/wlr_primary_selection.h>
+#include <wlr/types/wlr_seat.h>
+
 #include "include/server.h"
 #include "include/util/debug.h"
 #include "include/util/limit.h"
 #include "include/util/logger.h"
 #include "include/util/spawn.h"
 #include "include/xwayland.h"
+#if defined(HAVE_XWAYLAND) && HAVE_XWAYLAND
+#define class class_  // NOLINT(readability-identifier-naming)
+#include <wlr/xwayland.h>
+#undef class
+
+#include "src/xwayland/xwayland_p.h"
+#endif
 // IWYU pragma: end_exports
 #ifdef __cplusplus
 }  // extern "C"
