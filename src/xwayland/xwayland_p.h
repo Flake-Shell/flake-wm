@@ -17,6 +17,15 @@
 struct kywc_box;
 struct xsettings_manager;
 
+/* An X11 selection (CLIPBOARD or PRIMARY) as XWM proxies it, see selection.c */
+struct xwayland_proxied_selection {
+    /* the owner is one of our windows: XWM serves a Wayland source to X11 */
+    bool owned;
+    /* seat source at the time XWM took ownership, NULL once destroyed */
+    void *source;
+    struct wl_listener source_destroy;
+};
+
 /**
  * window type that for windows not OR
  * https://specifications.freedesktop.org/wm-spec/wm-spec-latest.html
@@ -64,6 +73,8 @@ enum atom_name {
     INCR,
     TEXT,
     WL_SELECTION,
+    CLIPBOARD,
+    TARGETS,
 
     DND_SELECTION,
     DND_AWARE,
@@ -152,6 +163,9 @@ struct xwayland_server {
     // TODO: multiple drags
     struct xwayland_drag_x11 *drag_x11;
 
+    struct xwayland_proxied_selection clipboard;
+    struct xwayland_proxied_selection primary;
+
     struct xsettings_manager *xsettings;
     struct wl_listener theme_update;
     struct wl_listener icon_update;
@@ -235,6 +249,10 @@ data_device_manager_dnd_action_from_atom(enum atom_name atom);
 xcb_atom_t data_device_manager_dnd_action_to_atom(enum wl_data_device_manager_dnd_action action);
 
 // selection
+void xwayland_selection_init(struct xwayland_server *xwayland);
+
+void xwayland_selection_reset(struct xwayland_server *xwayland);
+
 int xwayland_handle_selection_event(struct xwayland_server *xwayland, xcb_generic_event_t *event);
 
 void xwayland_create_seletion_window(struct xwayland_server *xwayland, xcb_window_t *window,

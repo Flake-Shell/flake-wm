@@ -4,8 +4,10 @@
 
 #define _POSIX_C_SOURCE 200809L
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 
+#include <wlr/types/wlr_primary_selection.h>
 #include <xcb/xfixes.h>
 
 #include "kywc/boxes.h"
@@ -138,6 +140,168 @@ void xwayland_create_seletion_window(struct xwayland_server *xwayland, xcb_windo
     xcb_flush(xwayland->xcb_conn);
 }
 
+/**
+ * XWM proxies CLIPBOARD and PRIMARY between Wayland and X11 with windows on our
+ * connection. These guards run before XWM sees an event and keep it from
+ * converting the selection back to itself, which loops forever and freezes the
+ * compositor:
+ *  - a TARGETS reply from an X11 client that already lost the selection to us
+ *    would put a stale Xwayland source on the seat;
+ *  - reading such a source makes XWM request the selection from itself.
+ */
+static bool xwayland_window_is_ours(struct xwayland_server *xwayland, xcb_window_t window)
+{
+    if (window == XCB_WINDOW_NONE || !xwayland->xcb_conn) {
+        return false;
+    }
+    const xcb_setup_t *setup = xcb_get_setup(xwayland->xcb_conn);
+    return (window & ~setup->resource_id_mask) == setup->resource_id_base;
+}
+
+static struct xwayland_proxied_selection *xwayland_proxied_selection_get(
+    struct xwayland_server *xwayland, xcb_atom_t atom)
+{
+    if (atom == xwayland->atoms[CLIPBOARD]) {
+        return &xwayland->clipboard;
+    } else if (atom == XCB_ATOM_PRIMARY) {
+        return &xwayland->primary;
+    }
+    return NULL;
+}
+
+static void proxied_selection_set_source(struct xwayland_proxied_selection *selection,
+                                         void *source, struct wl_signal *destroy)
+{
+    wl_list_remove(&selection->source_destroy.link);
+    wl_list_init(&selection->source_destroy.link);
+    selection->source = source;
+    if (source) {
+        wl_signal_add(destroy, &selection->source_destroy);
+    }
+}
+
+static void handle_proxied_source_destroy(struct wl_listener *listener, void *data)
+{
+    struct xwayland_proxied_selection *selection =
+        wl_container_of(listener, selection, source_destroy);
+    proxied_selection_set_source(selection, NULL, NULL);
+}
+
+static void proxied_selection_init(struct xwayland_proxied_selection *selection)
+{
+    selection->owned = false;
+    selection->source = NULL;
+    selection->source_destroy.notify = handle_proxied_source_destroy;
+    wl_list_init(&selection->source_destroy.link);
+}
+
+void xwayland_selection_init(struct xwayland_server *xwayland)
+{
+    proxied_selection_init(&xwayland->clipboard);
+    proxied_selection_init(&xwayland->primary);
+}
+
+void xwayland_selection_reset(struct xwayland_server *xwayland)
+{
+    proxied_selection_set_source(&xwayland->clipboard, NULL, NULL);
+    proxied_selection_set_source(&xwayland->primary, NULL, NULL);
+    xwayland->clipboard.owned = false;
+    xwayland->primary.owned = false;
+}
+
+/* Called before XWM handles the same XFixes event. */
+static void xwayland_proxied_selection_update_owner(struct xwayland_server *xwayland,
+                                                    struct xwayland_proxied_selection *selection,
+                                                    xcb_window_t owner)
+{
+    selection->owned = xwayland_window_is_ours(xwayland, owner);
+    if (!selection->owned) {
+        proxied_selection_set_source(selection, NULL, NULL);
+        return;
+    }
+
+    /* Normally the Wayland source XWM took ownership for. If a stale TARGETS
+     * reply got in before this event, it is that reply's Xwayland source. */
+    struct wlr_seat *seat = xwayland->wlr_xwayland->seat;
+    if (selection == &xwayland->clipboard) {
+        struct wlr_data_source *source = seat->selection_source;
+        proxied_selection_set_source(selection, source, source ? &source->events.destroy : NULL);
+    } else {
+        struct wlr_primary_selection_source *source = seat->primary_selection_source;
+        proxied_selection_set_source(selection, source, source ? &source->events.destroy : NULL);
+    }
+}
+
+static bool xwayland_is_stale_targets_reply(struct xwayland_server *xwayland,
+                                            xcb_selection_notify_event_t *event)
+{
+    struct xwayland_proxied_selection *selection =
+        xwayland_proxied_selection_get(xwayland, event->selection);
+    return selection && selection->owned && event->target == xwayland->atoms[TARGETS] &&
+           xwayland_window_is_ours(xwayland, event->requestor);
+}
+
+static void xwayland_send_selection_refusal(struct xwayland_server *xwayland,
+                                            xcb_selection_request_event_t *req)
+{
+    xcb_selection_notify_event_t notify = {
+        .response_type = XCB_SELECTION_NOTIFY,
+        .time = req->time,
+        .requestor = req->requestor,
+        .selection = req->selection,
+        .target = req->target,
+        .property = XCB_ATOM_NONE,
+    };
+    /* xcb_send_event always copies 32 bytes */
+    char event[32] = { 0 };
+    memcpy(event, &notify, sizeof(notify));
+    xcb_send_event(xwayland->xcb_conn, 0, req->requestor, XCB_EVENT_MASK_NO_EVENT, event);
+    xcb_flush(xwayland->xcb_conn);
+}
+
+static void xwayland_drop_stale_source(struct xwayland_server *xwayland,
+                                       struct xwayland_proxied_selection *selection)
+{
+    struct wlr_seat *seat = xwayland->wlr_xwayland->seat;
+    uint32_t serial = wl_display_next_serial(xwayland->wlr_xwayland->wl_display);
+
+    /* Dropping it also makes XWM release the X11 selection. */
+    if (selection == &xwayland->clipboard) {
+        if (seat->selection_source && (void *)seat->selection_source == selection->source) {
+            kywc_log(KYWC_INFO, "dropping stale Xwayland clipboard source");
+            wlr_seat_request_set_selection(seat, NULL, NULL, serial);
+        }
+    } else if (seat->primary_selection_source &&
+               (void *)seat->primary_selection_source == selection->source) {
+        kywc_log(KYWC_INFO, "dropping stale Xwayland primary selection source");
+        wlr_seat_request_set_primary_selection(seat, NULL, NULL, serial);
+    }
+}
+
+static int xwayland_handle_selection_request(struct xwayland_server *xwayland,
+                                             xcb_selection_request_event_t *req)
+{
+    struct xwayland_proxied_selection *selection =
+        xwayland_proxied_selection_get(xwayland, req->selection);
+    /* XWM already refuses requests from the owner window itself */
+    if (!selection || req->requestor == req->owner ||
+        !xwayland_window_is_ours(xwayland, req->owner) ||
+        !xwayland_window_is_ours(xwayland, req->requestor)) {
+        return 0;
+    }
+
+    /* The requestor is one of XWM's incoming transfer windows: the seat holds
+     * an Xwayland source while XWM owns the X11 selection. Forwarding would
+     * read that source, convert the selection again and land right back here,
+     * leaking a pipe and a window per round trip. Only a stale source can get
+     * there, and it is still the one seen when XWM took ownership. */
+    kywc_log(KYWC_ERROR, "refusing selection request from our own incoming transfer window %u",
+             req->requestor);
+    xwayland_send_selection_refusal(xwayland, req);
+    xwayland_drop_stale_source(xwayland, selection);
+    return 1;
+}
+
 int xwayland_handle_selection_event(struct xwayland_server *xwayland, xcb_generic_event_t *event)
 {
     if (xwayland->wlr_xwayland->seat == NULL) {
@@ -147,13 +311,27 @@ int xwayland_handle_selection_event(struct xwayland_server *xwayland, xcb_generi
 
     const uint8_t response_type = event->response_type & 0x7f;
     if (response_type == XCB_SELECTION_NOTIFY) {
-        return xwayland_handle_selection_notify(xwayland, (xcb_selection_notify_event_t *)event);
+        xcb_selection_notify_event_t *notify = (xcb_selection_notify_event_t *)event;
+        if (xwayland_is_stale_targets_reply(xwayland, notify)) {
+            kywc_log(KYWC_DEBUG, "ignoring stale TARGETS reply: we own the selection");
+            return 1;
+        }
+        return xwayland_handle_selection_notify(xwayland, notify);
+    } else if (response_type == XCB_SELECTION_REQUEST) {
+        return xwayland_handle_selection_request(xwayland, (xcb_selection_request_event_t *)event);
     } else if (response_type == XCB_PROPERTY_NOTIFY) {
         // XCB_PROPERTY_NOTIFY
     } else if (xwayland->xfixes && response_type == xwayland->xfixes->first_event +
                                                         XCB_XFIXES_SELECTION_NOTIFY) { // xfixes
-        return xwayland_handle_xfixes_selection_notify(
-            xwayland, (xcb_xfixes_selection_notify_event_t *)event);
+        xcb_xfixes_selection_notify_event_t *notify = (xcb_xfixes_selection_notify_event_t *)event;
+        struct xwayland_proxied_selection *selection =
+            xwayland_proxied_selection_get(xwayland, notify->selection);
+        if (selection) {
+            /* track it, XWM still needs the event */
+            xwayland_proxied_selection_update_owner(xwayland, selection, notify->owner);
+            return 0;
+        }
+        return xwayland_handle_xfixes_selection_notify(xwayland, notify);
     }
 
     return 0;

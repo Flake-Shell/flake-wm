@@ -71,6 +71,8 @@ static const char *const atom_map[ATOM_LAST] = {
     [INCR] = "INCR",
     [TEXT] = "TEXT",
     [WL_SELECTION] = "_WL_SELECTION",
+    [CLIPBOARD] = "CLIPBOARD",
+    [TARGETS] = "TARGETS",
 
     [DND_SELECTION] = "XdndSelection",
     [DND_AWARE] = "XdndAware",
@@ -498,6 +500,7 @@ static void xwayland_forget_connection(struct xwayland_server *server)
     }
     xwayland_xsettings_destroy(server);
     xwayland_end_drag_x11(server);
+    xwayland_selection_reset(server);
 }
 
 static void handle_xwayland_client_destroy(struct wl_listener *listener, void *data)
@@ -600,6 +603,7 @@ static void handle_server_destroy(struct wl_listener *listener, void *data)
     wl_list_remove(&xwayland->theme_update.link);
     wl_list_remove(&xwayland->icon_update.link);
     xwayland_xsettings_destroy(xwayland);
+    xwayland_selection_reset(xwayland);
     free(xwayland);
     xwayland = NULL;
 }
@@ -885,6 +889,7 @@ bool xwayland_server_create(struct server *server)
     wl_signal_init(&xwayland->ready_event);
     wl_list_init(&xwayland->surfaces);
     wl_list_init(&xwayland->unmanaged_surfaces);
+    xwayland_selection_init(xwayland);
     xwayland->wlr_xwayland->user_event_handler = xwayland_handle_event;
 
     xwayland->new_xwayland_surface.notify = handle_new_xwayland_surface;
