@@ -1,3 +1,9 @@
+flakewm (3.0.6-gxde15) lizhi; urgency=medium
+
+  * 撤销对Wlroots的修改，回归原版Wlroots，原修改内化至合成器内
+
+ -- CharOfString <root@charofstring.cc>  Wed, 02 Dec 2026 04:47:25 -0600
+
 flakewm (3.0.6-gxde14) lizhi; urgency=medium
 
   * 修复通过任务栏、窗口列表、xdg-activation 等途径激活窗口时只置顶、
