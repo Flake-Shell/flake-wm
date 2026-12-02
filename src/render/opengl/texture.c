@@ -223,7 +223,14 @@ static uint32_t gl_texture_preferred_read_format(struct wlr_texture *wlr_texture
     if (texture->target != GL_TEXTURE_2D) {
         return DRM_FORMAT_INVALID;
     }
-    return texture->renderer->exts.EXT_read_format_bgra ? DRM_FORMAT_ARGB8888 : DRM_FORMAT_ABGR8888;
+    /* An opaque texture (e.g. an XRGB output buffer) has no meaningful alpha
+     * to read back: glReadPixels leaves that byte as whatever is stored, often
+     * 0. Advertise the X variant so screencopy clients treat it as padding
+     * instead of producing a fully transparent image, as wlroots' gles2 does. */
+    if (texture->renderer->exts.EXT_read_format_bgra) {
+        return texture->has_alpha ? DRM_FORMAT_ARGB8888 : DRM_FORMAT_XRGB8888;
+    }
+    return texture->has_alpha ? DRM_FORMAT_ABGR8888 : DRM_FORMAT_XBGR8888;
 }
 
 static const struct wlr_texture_impl texture_impl = {
