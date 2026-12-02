@@ -108,9 +108,9 @@ struct present_item {
     struct wl_listener view_destroy;
 };
 
+/* a view whose real tree may have been hidden while the effect is shown */
 struct restore_entry {
     struct view *view;
-    bool was_visible;
     struct wl_list link;
 };
 
@@ -828,7 +828,6 @@ static void add_restore_entry(struct view *view)
         return;
     }
     entry->view = view;
-    entry->was_visible = view->tree->node.enabled;
     wl_list_insert(&pv->restore_list, &entry->link);
 }
 
@@ -1049,6 +1048,15 @@ static bool create_items(struct view *exclude)
     return true;
 }
 
+/* What the view manager would show now: a mapped view whose tree is not
+ * hidden by minimizing, see view_do_minimized(). Not the state from when the
+ * effect was shown: activating an item unminimizes its view, and restoring
+ * the old state would hide a view that is activated (issue #2). */
+static bool view_tree_should_be_visible(struct view *view)
+{
+    return view->base.mapped && !view->base.minimized;
+}
+
 static void destroy_contents(bool restore)
 {
     for (size_t i = 0; i < pv->item_count; i++) {
@@ -1068,7 +1076,8 @@ static void destroy_contents(bool restore)
             /* windows closed via the effect are on their way out: re-showing
              * their tree would flicker it back before the destroy lands */
             if (!is_pending(entry->view)) {
-                ky_scene_node_set_enabled(&entry->view->tree->node, entry->was_visible);
+                ky_scene_node_set_enabled(&entry->view->tree->node,
+                                          view_tree_should_be_visible(entry->view));
             }
             wl_list_remove(&entry->link);
             free(entry);
