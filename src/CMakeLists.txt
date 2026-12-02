@@ -509,9 +509,9 @@ install(DIRECTORY shell/gxde/multitasking/buttons
 )
 
 target_sources(flakewm PRIVATE
-  shell/gxde/multitasking/wlcom_multitask.c
-  shell/gxde/multitasking/wlcom_multitask_dbus.c
-  shell/gxde/multitasking/wlcom_presentwindows.c
+  shell/gxde/multitasking/multitask_view/multitask_view.cc
+  shell/gxde/multitasking/launcher_interface/launcher_interface.cc
+  shell/gxde/multitasking/present_windows/present_windows.cc
 )
 
 # vendor/gxde/portal
