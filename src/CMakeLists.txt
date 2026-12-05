@@ -168,6 +168,7 @@ target_sources(flakewm PRIVATE
   input/hyprland_global_shortcuts.c
   input/idle.c
   input/idle_inhibit.c
+  input/ai_input_use/ai_input_use.cc
   input/input.c
   input/text_input.c
   input/keyboard.c
@@ -482,6 +483,13 @@ if(HAVE_XWAYLAND)
   )
 endif()
 
+# Shell UI for AI input
+target_sources(flakewm PRIVATE
+  shell/ai_input_ui.cc
+  shell/gxde/ai_input_consent_dialog/ai_input_consent_dialog.cc
+  shell/gxde/ai_input_overlays/ai_input_overlays.cc
+)
+
 # shell/gxde/multitasking
 #
 # Compositor-native ports of Deepin KWin's multitask view and Present Windows
@@ -692,3 +700,20 @@ target_include_directories(text-input-state-test PRIVATE "${PROJECT_SOURCE_DIR}/
 target_link_libraries(text-input-state-test PRIVATE wlcom-protocols Wlroots::wlroots
   PkgConfig::WAYLAND_SERVER)
 add_test(NAME text-input-state COMMAND text-input-state-test)
+
+find_program(AI_INPUT_DBUS_RUN_SESSION dbus-run-session)
+if(AI_INPUT_DBUS_RUN_SESSION AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  add_executable(ai-input-use-test "${PROJECT_SOURCE_DIR}/tests/ai-input-use.c")
+  target_compile_definitions(ai-input-use-test PRIVATE _POSIX_C_SOURCE=200809L)
+  target_link_libraries(ai-input-use-test PRIVATE wlcom-client-protocol-gxde-ai-input-use-v1
+    wlcom-client-protocol-ext-session-lock-v1 wlcom-client-protocol-xdg-shell
+    wlcom-client-protocol-wlr-virtual-pointer-v1
+    PkgConfig::WAYLAND_CLIENT)
+  add_test(NAME ai-input-use
+    COMMAND "${AI_INPUT_DBUS_RUN_SESSION}" -- sh "${PROJECT_SOURCE_DIR}/tests/run-ai-input-use.sh"
+      "$<TARGET_FILE:flakewm>" "$<TARGET_FILE:ai-input-use-test>" 1)
+  add_test(NAME ai-input-use-disabled
+    COMMAND "${AI_INPUT_DBUS_RUN_SESSION}" -- sh "${PROJECT_SOURCE_DIR}/tests/run-ai-input-use.sh"
+      "$<TARGET_FILE:flakewm>" "$<TARGET_FILE:ai-input-use-test>" 0)
+  set_tests_properties(ai-input-use ai-input-use-disabled PROPERTIES TIMEOUT 30)
+endif()

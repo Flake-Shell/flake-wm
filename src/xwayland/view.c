@@ -84,6 +84,10 @@ struct net_wm_icon {
 static bool xwayland_view_hover(struct seat *seat, struct ky_scene_node *node, double x, double y,
                                 uint32_t time, bool first, bool hold, void *data)
 {
+    if (seat->is_ai) {
+        return false;
+    }
+
     struct wlr_surface *surface = wlr_surface_try_from_node(node);
     struct xwayland_view *xwayland_view = data;
 
@@ -108,6 +112,10 @@ static bool xwayland_view_hover(struct seat *seat, struct ky_scene_node *node, d
 static void xwayland_view_click(struct seat *seat, struct ky_scene_node *node, uint32_t button,
                                 bool pressed, uint32_t time, enum click_state state, void *data)
 {
+    if (seat->is_ai) {
+        return;
+    }
+
     xwayland_update_seat(seat);
 
     seat_notify_button(seat, time, button, pressed);

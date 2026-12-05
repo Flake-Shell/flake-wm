@@ -68,3 +68,59 @@ msgstr "移至右边的工作区"
 #: src/view/workspace.c:384
 msgid "Desktop"
 msgstr "桌面"
+
+#. TRANSLATORS: Short label next to the AI-controlled mouse pointer.
+msgid "AI Agent"
+msgstr "AI 智能体"
+
+#. TRANSLATORS: Warning shown while a client has an active AI input session.
+msgid "Your computer is being controlled by an AI agent"
+msgstr "您的电脑正在被AI智能体控制"
+
+msgid "Allow the AI agent to control your computer?"
+msgstr "允许AI智能体控制电脑？"
+
+msgid "Your AI agent is requesting permission to control your computer. Granting permission will let the AI agent control your mouse and keyboard. Only allow AI agents you trust to use this session. If you did not ask an AI agent to control your computer, deny this request."
+msgstr "您的AI智能体正在请求电脑的控制权限，授予权限将允许AI智能体控制您的鼠标和键盘，请仅允许您信任的AI智能体使用该会话；如果您没有主动要求任何AI智能体控制电脑，请直接拒绝。"
+
+msgid "Your permission applies only to this request."
+msgstr "您的授权将仅针对本次请求生效"
+
+msgid "Deny"
+msgstr "拒绝"
+
+msgid "Allow this session"
+msgstr "允许本次会话"
+
+msgid "The user allowed this AI control session."
+msgstr "用户允许了本次 AI 控制会话。"
+
+msgid "The user denied the AI control request."
+msgstr "用户拒绝了 AI 控制请求。"
+
+msgid "The request expired without a response."
+msgstr "授权请求超时，用户未回应。"
+
+msgid "Another AI control request or session is in progress."
+msgstr "另一个 AI 控制请求或会话正在进行。"
+
+msgid "The desktop is locked or inactive."
+msgstr "桌面已锁定或处于非活动状态。"
+
+msgid "AI control is unavailable on this desktop."
+msgstr "当前桌面无法使用 AI 控制。"
+
+msgid "The compositor returned an unknown result."
+msgstr "合成器返回了未知结果。"
+
+msgid "Cannot connect to the Wayland desktop."
+msgstr "无法连接 Wayland 桌面。"
+
+msgid "The Wayland connection closed."
+msgstr "Wayland 连接已关闭。"
+
+msgid "Could not send the AI control request."
+msgstr "无法发送 AI 控制请求。"
+
+msgid "Waiting for your permission to use AI control."
+msgstr "正在等待用户授权 AI 控制。"

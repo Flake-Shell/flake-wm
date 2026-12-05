@@ -100,7 +100,9 @@ static void token_handle_view_premap(struct wl_listener *listener, void *data)
         view_set_workspace(view, token->workspace);
     }
 
-    view->base.focused_seat = token->seat ? token->seat : input_manager_get_default_seat();
+    /* An AI seat may disappear while the launched view stays open. */
+    view->base.focused_seat = token->seat && !token->seat->is_ai
+                                  ? token->seat : input_manager_get_default_seat();
 
     token->view = NULL;
     xdg_activation_token_destroy(token);
@@ -129,9 +131,7 @@ static void handle_request_activate(struct wl_listener *listener, void *data)
     }
 
     if (event->surface->mapped) {
-        /* activation request */
-        kywc_view_activate(&view->base);
-        view_set_focus(view, token->seat ? token->seat : input_manager_get_default_seat());
+        view_activate_for_seat(view, token->seat ? token->seat : input_manager_get_default_seat());
         return;
     }
 

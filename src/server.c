@@ -38,6 +38,7 @@
 #include "effect/effect.h"
 #include "app_id_resolver.h"
 #include "input/input.h"
+#include "src/input/ai_input_use/ai_input_use.h"
 #include "output.h"
 #include "plugin.h"
 #include "render/renderer.h"
@@ -117,6 +118,9 @@ static void handle_session_active(struct wl_listener *listener, void *data)
     struct server *server = wl_container_of(listener, server, session_active);
     struct wlr_session *session = server->session;
     kywc_log(KYWC_INFO, "session becomes %sactive", session->active ? "" : "in");
+    if (!session->active) {
+        ai_input_use_revoke();
+    }
     server->active = session->active;
     wl_signal_emit_mutable(&server->events.active, NULL);
 }
@@ -385,8 +389,11 @@ bool server_init(struct server *server)
     }
 
     output_manager_create(server);
-    input_manager_create(server);
+    struct input_manager *input = input_manager_create(server);
     view_manager_create(server);
+    if (input) {
+        ai_input_use_create(server, input);
+    }
     xwayland_server_create(server);
 
     effect_manager_create(server);

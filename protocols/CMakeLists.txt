@@ -23,6 +23,8 @@ set(protocols
   xdg-dialog ${WL_PROTOCOL_DIR}/staging/xdg-dialog/xdg-dialog-v1.xml
   org-kde-kwin-idle idle.xml
   zwp-pointer-constraints-v1 ${WL_PROTOCOL_DIR}/unstable/pointer-constraints/pointer-constraints-unstable-v1.xml
+  ext-session-lock-v1 ${WL_PROTOCOL_DIR}/staging/ext-session-lock/ext-session-lock-v1.xml
+  wlr-virtual-pointer-v1 ${PROJECT_SOURCE_DIR}/libs/wlroots/protocol/wlr-virtual-pointer-unstable-v1.xml
   ext-transient-seat-v1 ${WL_PROTOCOL_DIR}/staging/ext-transient-seat/ext-transient-seat-v1.xml
   xdg-toplevel-drag-manager-v1 ${WL_PROTOCOL_DIR}/staging/xdg-toplevel-drag/xdg-toplevel-drag-v1.xml
   wptearing-contorl-v1 ${WL_PROTOCOL_DIR}/staging/tearing-control/tearing-control-v1.xml
@@ -51,6 +53,7 @@ list(APPEND protocols
   kywc-toplevel-manager-v1 kywc-toplevel-v1.xml
   kywc-workspace-manager-v1 kywc-workspace-v1.xml
   gxde-identifier-v1 gxde-identifier-v1.xml
+  gxde-ai-input-use-v1 gxde-ai-input-use-v1.xml
   gxde-screenshot-manager-v1 gxde-screenshot-v1.xml
 )
 

@@ -16,6 +16,7 @@
 #include "output.h"
 #include "scene/surface.h"
 #include "server.h"
+#include "src/input/ai_input_use/ai_input_use.h"
 #include "util/dbus.h"
 #include "view/session_lock.h"
 #include "view/view.h"
@@ -586,6 +587,7 @@ static void handle_new_lock(struct wl_listener *listener, void *data)
     if (abandoned_lock) {
         session_lock_destroy(abandoned_lock, false);
     }
+    ai_input_use_revoke();
     manager->lock = lock;
     stop_lock_recovery();
 

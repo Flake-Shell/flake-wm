@@ -288,6 +288,7 @@ static const char *const privileged_interfaces[] = {
     /* input injection and grabs */
     "zwp_virtual_keyboard_manager_v1",
     "zwlr_virtual_pointer_manager_v1",
+    "gxde_ai_input_use_manager_v1",
     "zwp_input_method_manager_v2",
     "zwp_keyboard_shortcuts_inhibit_manager_v1",
     "hyprland_focus_grab_manager_v1",

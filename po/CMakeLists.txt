@@ -1,6 +1,7 @@
 # Counterpart of Meson's i18n.gettext(preset: 'glib'): build and install the
 # catalogs listed in LINGUAS, plus <project>-pot / <project>-update-po helpers.
 
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS LINGUAS)
 file(STRINGS LINGUAS linguas_lines REGEX "^[^#]")
 set(linguas "")
 foreach(line IN LISTS linguas_lines)
@@ -28,6 +29,14 @@ add_custom_target(${PROJECT_NAME}-gmo ALL DEPENDS ${gmo_files})
 
 find_program(XGETTEXT_EXECUTABLE xgettext)
 find_program(MSGMERGE_EXECUTABLE msgmerge)
+find_program(MSGCMP_EXECUTABLE msgcmp)
+
+if(XGETTEXT_EXECUTABLE AND MSGCMP_EXECUTABLE)
+  add_test(NAME ai-input-translations
+    COMMAND sh "${PROJECT_SOURCE_DIR}/tests/check-ai-input-translations.sh"
+      "${XGETTEXT_EXECUTABLE}" "${MSGCMP_EXECUTABLE}"
+      "${PROJECT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}")
+endif()
 
 set(pot "${CMAKE_CURRENT_SOURCE_DIR}/${PROJECT_NAME}.pot")
 if(XGETTEXT_EXECUTABLE)

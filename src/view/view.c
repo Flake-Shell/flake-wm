@@ -1325,6 +1325,16 @@ void kywc_view_activate(struct kywc_view *kywc_view)
     }
 }
 
+void view_activate_for_seat(struct view *view, struct seat *seat)
+{
+    if (seat->is_ai) {
+        view_raise_to_top(view, true);
+    } else {
+        kywc_view_activate(&view->base);
+    }
+    view_set_focus(view, seat);
+}
+
 void view_set_focus(struct view *view, struct seat *seat)
 {
     if (!view || !seat) {

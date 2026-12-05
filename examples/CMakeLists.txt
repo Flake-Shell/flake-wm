@@ -14,6 +14,15 @@ function(wlcom_example name)
   endforeach()
 endfunction()
 
+wlcom_example(ai-input-request
+  SOURCES ai_input_request.c
+  PROTOCOLS gxde-ai-input-use-v1
+)
+target_include_directories(ai-input-request PRIVATE "${PROJECT_SOURCE_DIR}/include")
+if(HAVE_NLS)
+  target_link_libraries(ai-input-request PRIVATE Intl::Intl)
+endif()
+
 if(WLCOM_KDE_OUTPUT)
   wlcom_example(output-doctor
     SOURCES output_doctor.c

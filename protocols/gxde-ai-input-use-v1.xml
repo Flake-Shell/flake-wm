@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="gxde_ai_input_use_v1">
+  <copyright>
+    SPDX-License-Identifier: MIT
+  </copyright>
+
+  <interface name="gxde_ai_input_use_manager_v1" version="1">
+    <description summary="create an independent AI input seat">
+      Create a temporary seat for AI agent to use. The seat has its own virtual
+      pointer & keyboard.
+      The seat has own pointer position & input focus.
+      An AI label will be drew on the compositor besides the AI pointer.
+    </description>
+
+    <request name="destroy" type="destructor">
+      <description summary="destroy the manager binding">
+        Existing sessions are unaffected.
+      </description>
+    </request>
+
+    <request name="create_session">
+      <description summary="request a virtual pointer and keyboard">
+        The compositor requests approval from the local user. The session
+        sends ready after approval, or closed if it cannot start.
+        Requests received before ready have no effect except destroy,
+        which cancels an unanswered request.
+        The compositor may limit the number of simultaneous requests and
+        sessions.
+      </description>
+      <arg name="id" type="new_id" interface="gxde_ai_input_use_session_v1"/>
+    </request>
+  </interface>
+
+  <interface name="gxde_ai_input_use_session_v1" version="1">
+    <description summary="control the AI seat">
+      Send input after ready. The compositor supplies event timestamps and
+      uses the seat keymap to interpret evdev key codes. Pointer buttons and
+      keys are released when the session ends. The session loses its seat
+      and its labeled pointer on close or disconnect.
+    </description>
+
+    <enum name="state">
+      <entry name="released" value="0"/>
+      <entry name="pressed" value="1"/>
+    </enum>
+
+    <enum name="axis">
+      <entry name="vertical" value="0"/>
+      <entry name="horizontal" value="1"/>
+    </enum>
+
+    <enum name="error">
+      <entry name="invalid_input" value="0" summary="invalid key, button, state or axis"/>
+    </enum>
+
+    <enum name="close_reason">
+      <entry name="unavailable" value="0" summary="the seat could not be created"/>
+      <entry name="busy" value="1" summary="another request or session is in progress"/>
+      <entry name="inactive" value="2" summary="the desktop session is locked or inactive"/>
+      <entry name="denied" value="3" summary="the user denied the request"/>
+      <entry name="timed_out" value="4" summary="the request expired without a response"/>
+    </enum>
+
+    <request name="destroy" type="destructor"/>
+
+    <request name="move">
+      <description summary="move to a position in the output layout">
+        Coordinates are in global logical pixels, including negative output
+        origins. The compositor applies output bounds and pointer constraints.
+        Each request yields a position event with the resulting hotspot.
+      </description>
+      <arg name="x" type="fixed"/>
+      <arg name="y" type="fixed"/>
+    </request>
+
+    <request name="button">
+      <description summary="press or release a pointer button">
+        The button is a Linux evdev code from BTN_LEFT through BTN_TASK.
+        Repeating the current state has no effect.
+      </description>
+      <arg name="button" type="uint"/>
+      <arg name="state" type="uint" enum="state"/>
+    </request>
+
+    <request name="scroll">
+      <description summary="scroll the pointer at its current location">
+        The distance is in logical pixels. A positive value scrolls down or
+        right, depending on the axis.
+      </description>
+      <arg name="axis" type="uint" enum="axis"/>
+      <arg name="distance" type="fixed"/>
+    </request>
+
+    <request name="key">
+      <description summary="press or release a keyboard key">
+        Pass a Linux evdev key code without adding the XKB offset. Repeating
+        the current state has no effect. Additional presses are ignored when
+        the seat's pressed-key capacity is reached.
+      </description>
+      <arg name="key" type="uint"/>
+      <arg name="state" type="uint" enum="state"/>
+    </request>
+
+    <event name="ready">
+      <description summary="the AI seat is ready">
+        The name identifies the wl_seat advertised through wl_registry.
+        The initial pointer position follows in a position event.
+      </description>
+      <arg name="seat_name" type="uint" summary="registry name of the AI seat"/>
+    </event>
+
+    <event name="position">
+      <description summary="report the pointer hotspot in global logical pixels"/>
+      <arg name="x" type="fixed"/>
+      <arg name="y" type="fixed"/>
+    </event>
+
+    <event name="closed">
+      <description summary="the session has ended or was refused">
+        This is the last event. Input requests are ignored. The client should
+        report the reason to its caller and destroy the session object.
+        Denied means that the user explicitly rejected the request. Timed out
+        means that the user did not respond. An AI agent should treat denied
+        as a final decision for the current request.
+      </description>
+      <arg name="reason" type="uint" enum="close_reason"/>
+    </event>
+  </interface>
+</protocol>

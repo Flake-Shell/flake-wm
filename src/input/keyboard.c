@@ -290,7 +290,7 @@ static void keyboard_feed_key(struct keyboard *keyboard, uint32_t key, uint32_t 
         return;
     }
 
-    if (input_capture_handle_key(keyboard, key, pressed, modifiers)) {
+    if (!seat->is_ai && input_capture_handle_key(keyboard, key, pressed, modifiers)) {
         keyboard_repeat_stop(keyboard);
         return;
     }
@@ -364,7 +364,7 @@ static void keyboard_feed_modifiers(struct keyboard *keyboard,
         modifiers_mask_debug(modifiers->group, "group");
     }
 
-    if (input_capture_handle_modifiers()) {
+    if (!keyboard->seat->is_ai && input_capture_handle_modifiers()) {
         return;
     }
 
@@ -466,6 +466,10 @@ struct keyboard *keyboard_create(struct seat *seat, struct wlr_keyboard *wlr_key
 
     if (!wlr_keyboard) {
         struct keyboard_group *group = keyboard_group_create();
+        if (!group) {
+            free(keyboard);
+            return NULL;
+        }
         keyboard->wlr_keyboard = &group->keyboard;
     } else {
         keyboard->wlr_keyboard = wlr_keyboard;

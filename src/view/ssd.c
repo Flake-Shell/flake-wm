@@ -502,9 +502,7 @@ static void ssd_click(struct seat *seat, struct ky_scene_node *node, uint32_t bu
         ssd_tooltip_show(seat, part, false);
     }
 
-    /* active current view */
-    kywc_view_activate(kywc_view);
-    view_set_focus(view, seat);
+    view_activate_for_seat(view, seat);
 
     if (CLICK_STATE_DOUBLE == state) {
         if (button != BTN_LEFT) {

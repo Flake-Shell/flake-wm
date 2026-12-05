@@ -329,6 +329,9 @@ bool view_has_ancestor(struct view *view, struct view *ancestor);
 
 void view_raise_to_top(struct view *view, bool find_parent);
 
+/** Raise the view and give it focus on the originating seat. */
+void view_activate_for_seat(struct view *view, struct seat *seat);
+
 void view_set_focus(struct view *view, struct seat *seat);
 
 void view_activate_topmost(void);

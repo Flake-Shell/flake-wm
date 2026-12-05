@@ -77,6 +77,7 @@ struct seat {
     struct wl_list link;
 
     uint32_t caps; // enum wl_seat_capability
+    bool is_ai;
 
     struct input_manager *manager;
 
@@ -122,6 +123,9 @@ struct seat {
 };
 
 struct seat *seat_create(struct input_manager *input_manager, const char *name);
+
+/** Create a temporary seat with a virtual pointer and keyboard. */
+struct seat *seat_create_for_ai(struct input_manager *input_manager, const char *name);
 
 void seat_destroy(struct seat *seat);
 

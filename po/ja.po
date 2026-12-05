@@ -1,0 +1,87 @@
+# AI input messages for FlakeWM.
+# SPDX-License-Identifier: GPL-3.0-or-later
+msgid ""
+msgstr ""
+"Project-Id-Version: flakewm\n"
+"Language: ja\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#: examples/ai_input_request.c:60
+msgid "The user allowed this AI control session."
+msgstr "ユーザーはこの AI 操作セッションを許可しました。"
+
+#: examples/ai_input_request.c:75
+msgid "The user denied the AI control request."
+msgstr "ユーザーは AI による操作の要求を拒否しました。"
+
+#: examples/ai_input_request.c:78
+msgid "The request expired without a response."
+msgstr "応答がなかったため、要求はタイムアウトしました。"
+
+#: examples/ai_input_request.c:82
+msgid "Another AI control request or session is in progress."
+msgstr "ほかの AI 操作の要求またはセッションが進行中です。"
+
+#: examples/ai_input_request.c:86
+msgid "The desktop is locked or inactive."
+msgstr "デスクトップがロックされているか、アクティブではありません。"
+
+#: examples/ai_input_request.c:90 examples/ai_input_request.c:125
+msgid "AI control is unavailable on this desktop."
+msgstr "このデスクトップでは AI による操作を利用できません。"
+
+#: examples/ai_input_request.c:94
+msgid "The compositor returned an unknown result."
+msgstr "コンポジターから不明な結果が返されました。"
+
+#: examples/ai_input_request.c:109
+msgid "Cannot connect to the Wayland desktop."
+msgstr "Wayland デスクトップに接続できません。"
+
+#: examples/ai_input_request.c:122 examples/ai_input_request.c:145
+msgid "The Wayland connection closed."
+msgstr "Wayland 接続が閉じられました。"
+
+#: examples/ai_input_request.c:136
+msgid "Could not send the AI control request."
+msgstr "AI による操作の要求を送信できませんでした。"
+
+#: examples/ai_input_request.c:139
+msgid "Waiting for your permission to use AI control."
+msgstr "AI による操作の許可を待っています。"
+
+#: src/shell/gxde/ai_input_consent_dialog/ai_input_consent_dialog.cc:258
+msgid "Allow the AI agent to control your computer?"
+msgstr "AI エージェントにコンピューターの操作を許可しますか？"
+
+#: src/shell/gxde/ai_input_consent_dialog/ai_input_consent_dialog.cc:260
+msgid ""
+"Your AI agent is requesting permission to control your computer. Granting "
+"permission will let the AI agent control your mouse and keyboard. Only allow "
+"AI agents you trust to use this session. If you did not ask an AI agent to "
+"control your computer, deny this request."
+msgstr "AI エージェントがコンピューターの操作を要求しています。許可すると、エージェントはマウスとキーボードを操作できるようになります。このセッションの使用は、信頼できる AI エージェントにのみ許可してください。AI エージェントに操作を依頼していない場合は、この要求を拒否してください。"
+
+#: src/shell/gxde/ai_input_consent_dialog/ai_input_consent_dialog.cc:266
+msgid "Your permission applies only to this request."
+msgstr "許可は今回の要求にのみ適用されます。"
+
+#: src/shell/gxde/ai_input_consent_dialog/ai_input_consent_dialog.cc:399
+msgid "Deny"
+msgstr "拒否"
+
+#: src/shell/gxde/ai_input_consent_dialog/ai_input_consent_dialog.cc:400
+msgid "Allow this session"
+msgstr "このセッションのみ許可"
+
+#. TRANSLATORS: Short label next to the AI-controlled mouse pointer.
+#: src/shell/gxde/ai_input_overlays/ai_input_overlays.cc:54
+msgid "AI Agent"
+msgstr "AI エージェント"
+
+#. TRANSLATORS: Warning shown while a client has an active AI input session.
+#: src/shell/gxde/ai_input_overlays/ai_input_overlays.cc:95
+msgid "Your computer is being controlled by an AI agent"
+msgstr "AI エージェントがコンピューターを操作しています"

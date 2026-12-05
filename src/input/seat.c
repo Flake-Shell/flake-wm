@@ -58,8 +58,10 @@ static void _seat_destroy(struct seat *seat)
     wl_list_remove(&seat->link);
     wl_list_remove(&seat->server_start.link);
 
-    seat->state.keyboard_lock = keyboard_get_locks(seat->keyboard);
-    seat_write_config(seat);
+    if (!seat->is_ai) {
+        seat->state.keyboard_lock = keyboard_get_locks(seat->keyboard);
+        seat_write_config(seat);
+    }
 
     /* cancel grab when seat destroy */
     if (seat->pointer_grab && seat->pointer_grab->interface->cancel) {
@@ -96,15 +98,23 @@ static void handle_seat_destroy(struct wl_listener *listener, void *data)
     _seat_destroy(seat);
 }
 
-struct seat *seat_create(struct input_manager *input_manager, const char *name)
+static struct seat *seat_create_internal(struct input_manager *input_manager, const char *name,
+                                         bool is_ai)
 {
     struct seat *seat = calloc(1, sizeof(struct seat));
     if (!seat) {
         return NULL;
     }
 
+    seat->name = strdup(name);
+    if (!seat->name) {
+        free(seat);
+        return NULL;
+    }
+
     seat->wlr_seat = wlr_seat_create(input_manager->server->display, name);
     if (!seat->wlr_seat) {
+        free(seat->name);
         free(seat);
         return NULL;
     }
@@ -115,12 +125,7 @@ struct seat *seat_create(struct input_manager *input_manager, const char *name)
     seat->pointer_gestures = input_manager->pointer_gestures;
     seat->manager = input_manager;
 
-    seat->server_start.notify = handle_server_start;
-    wl_signal_add(&input_manager->server->events.start, &seat->server_start);
-    seat->destroy.notify = handle_seat_destroy;
-    wl_signal_add(&seat->wlr_seat->events.destroy, &seat->destroy);
-
-    seat->name = strdup(name);
+    seat->is_ai = is_ai;
     wl_list_init(&seat->inputs);
     wl_list_init(&seat->keyboards);
     wl_list_init(&seat->keyboard_shortcuts_inhibitors);
@@ -133,19 +138,42 @@ struct seat *seat_create(struct input_manager *input_manager, const char *name)
     seat->state.cursor_theme = NULL;
     seat->state.cursor_size = 24;
     seat->state.keyboard_lock_mode = 2;
-    if (!seat_read_config(seat)) {
+    if (!seat->is_ai && !seat_read_config(seat)) {
         kywc_log(KYWC_ERROR, "seat(%s) read config error!", seat->name);
     }
 
     seat->cursor = cursor_create(seat);
+    if (!seat->cursor) {
+        goto fail;
+    }
     seat->keyboard = keyboard_create(seat, NULL);
+    if (!seat->keyboard) {
+        cursor_destroy(seat->cursor);
+        goto fail;
+    }
     cursor_set_hidden(seat->cursor, true);
 
+    seat->server_start.notify = handle_server_start;
+    wl_signal_add(&input_manager->server->events.start, &seat->server_start);
+    seat->destroy.notify = handle_seat_destroy;
+    wl_signal_add(&seat->wlr_seat->events.destroy, &seat->destroy);
     wl_list_insert(&input_manager->seats, &seat->link);
     kywc_log(KYWC_DEBUG, "seat(%s) is created", seat->name);
     wl_signal_emit_mutable(&input_manager->events.new_seat, seat);
 
     return seat;
+
+fail:
+    wlr_seat_destroy(seat->wlr_seat);
+    free((void *)seat->state.cursor_theme);
+    free(seat->name);
+    free(seat);
+    return NULL;
+}
+
+struct seat *seat_create(struct input_manager *input_manager, const char *name)
+{
+    return seat_create_internal(input_manager, name, false);
 }
 
 void seat_destroy(struct seat *seat)
@@ -158,7 +186,7 @@ void seat_destroy(struct seat *seat)
 static void seat_update_capabilities(struct seat *seat)
 {
     struct input *input;
-    seat->caps = 0;
+    seat->caps = seat->is_ai ? WL_SEAT_CAPABILITY_POINTER | WL_SEAT_CAPABILITY_KEYBOARD : 0;
     wl_list_for_each(input, &seat->inputs, seat_link) {
         switch (input->prop.type) {
         case WLR_INPUT_DEVICE_KEYBOARD:
@@ -180,6 +208,26 @@ static void seat_update_capabilities(struct seat *seat)
     wlr_seat_set_capabilities(seat->wlr_seat, seat->caps);
     /* auto hide cursor if no pointer cap */
     cursor_set_hidden(seat->cursor, !(seat->caps & WL_SEAT_CAPABILITY_POINTER));
+}
+
+struct seat *seat_create_for_ai(struct input_manager *input_manager, const char *name)
+{
+    if (!input_manager->default_seat) {
+        return NULL;
+    }
+    struct seat *seat = seat_create_internal(input_manager, name, true);
+    if (!seat) {
+        return NULL;
+    }
+
+    struct wlr_keyboard *source = input_manager->default_seat->keyboard->wlr_keyboard;
+    if (!source->keymap || !wlr_keyboard_set_keymap(seat->keyboard->wlr_keyboard, source->keymap)) {
+        seat_destroy(seat);
+        return NULL;
+    }
+
+    seat_update_capabilities(seat);
+    return seat;
 }
 
 void seat_add_input(struct seat *seat, struct input *input)
@@ -446,6 +494,10 @@ void seat_notify_leave(struct seat *seat, struct wlr_surface *surface)
 
 void seat_focus_surface(struct seat *seat, struct wlr_surface *surface)
 {
+    if (seat->is_ai && surface && xwayland_check_client(wl_resource_get_client(surface->resource))) {
+        return;
+    }
+
     if (session_lock_is_active()) {
         focus_grab_cancel(seat);
         if (!session_lock_surface_is_allowed(surface)) {
@@ -488,6 +540,9 @@ void seat_focus_surface(struct seat *seat, struct wlr_surface *surface)
 
 void seat_feed_pointer_motion(struct seat *seat, double x, double y, bool absolute)
 {
+    if (seat->is_ai) {
+        idle_manager_notify_activity(seat);
+    }
     if (absolute) {
         x = x - seat->cursor->lx;
         y = y - seat->cursor->ly;
@@ -498,6 +553,9 @@ void seat_feed_pointer_motion(struct seat *seat, double x, double y, bool absolu
 
 void seat_feed_pointer_button(struct seat *seat, uint32_t button, bool pressed)
 {
+    if (seat->is_ai) {
+        idle_manager_notify_activity(seat);
+    }
     cursor_feed_button(seat->cursor, button, pressed, current_time_msec(),
                        DEFAULT_DOUBLE_CLICK_TIME);
     wlr_seat_pointer_notify_frame(seat->wlr_seat);
@@ -505,6 +563,9 @@ void seat_feed_pointer_button(struct seat *seat, uint32_t button, bool pressed)
 
 void seat_feed_pointer_axis(struct seat *seat, uint32_t axis, double step)
 {
+    if (seat->is_ai) {
+        idle_manager_notify_activity(seat);
+    }
     cursor_feed_axis(seat->cursor, axis, WL_POINTER_AXIS_SOURCE_WHEEL, step, 0,
                      current_time_msec(), WL_POINTER_AXIS_RELATIVE_DIRECTION_IDENTICAL);
     wlr_seat_pointer_notify_frame(seat->wlr_seat);

@@ -10,6 +10,7 @@
 
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_cursor.h>
+#include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_pointer.h>
 #include <wlr/types/wlr_pointer_constraints_v1.h>
 #include <wlr/types/wlr_pointer_gestures_v1.h>
@@ -27,6 +28,7 @@
 #include "input_p.h"
 #include "scene/surface.h"
 #include "server.h"
+#include "src/input/ai_input_use/ai_input_use.h"
 #include "util/time.h"
 #include "view/session_lock.h"
 #include "xwayland.h"
@@ -147,7 +149,8 @@ void cursor_feed_motion(struct cursor *cursor, uint32_t time, struct wlr_input_d
     }
 
     /* before the cursor is clamped to the layout, barriers lie on its edge */
-    if (input_capture_handle_motion(cursor->seat, cursor->lx, cursor->ly, dx, dy)) {
+    if (!cursor->seat->is_ai &&
+        input_capture_handle_motion(cursor->seat, cursor->lx, cursor->ly, dx, dy)) {
         return;
     }
 
@@ -207,7 +210,7 @@ void cursor_feed_button(struct cursor *cursor, uint32_t button, bool pressed, ui
                         uint32_t double_click_time)
 {
     struct seat *seat = cursor->seat;
-    if (input_capture_handle_button(button, pressed)) {
+    if (!seat->is_ai && input_capture_handle_button(button, pressed)) {
         return;
     }
     if (hotkeys_handle_button(seat, button, pressed, time,
@@ -339,7 +342,11 @@ static void cursor_handle_button(struct wl_listener *listener, void *data)
 
     cursor_set_hidden(cursor, input_capture_is_active());
     struct input *input = input_from_wlr_input(&event->pointer->base);
-    cursor_feed_button(cursor, event->button, event->state == WL_POINTER_BUTTON_STATE_PRESSED, event->time_msec,
+    bool pressed = event->state == WL_POINTER_BUTTON_STATE_PRESSED;
+    if (ai_input_use_pointer_button(input, cursor->lx, cursor->ly, event->button, pressed)) {
+        return;
+    }
+    cursor_feed_button(cursor, event->button, pressed, event->time_msec,
                        input->state.double_click_time);
 }
 
@@ -348,7 +355,8 @@ void cursor_feed_axis(struct cursor *cursor, uint32_t orientation, uint32_t sour
                       enum wl_pointer_axis_relative_direction relative_direction)
 {
     struct seat *seat = cursor->seat;
-    if (input_capture_handle_axis(source, orientation == WL_POINTER_AXIS_VERTICAL_SCROLL, delta,
+    if (!seat->is_ai &&
+        input_capture_handle_axis(source, orientation == WL_POINTER_AXIS_VERTICAL_SCROLL, delta,
                                   delta_discrete)) {
         return;
     }
@@ -718,6 +726,11 @@ static void cursor_handle_surface_destroy(struct wl_listener *listener, void *da
 void cursor_set_surface(struct cursor *cursor, struct wlr_surface *surface, int32_t hotspot_x,
                         int32_t hotspot_y, struct wl_client *client)
 {
+    if (cursor->seat->is_ai && !surface) {
+        cursor_set_image(cursor, CURSOR_DEFAULT);
+        return;
+    }
+
     /* unscale cursor surface from xwayland */
     if (xwayland_check_client(client)) {
         if (surface) {
@@ -1046,6 +1059,37 @@ void cursor_rebase(struct cursor *cursor)
     cursor_feed_fake_motion(cursor, true);
 }
 
+/** Keep the AI label beside the hotspot and within the current output. */
+static void cursor_position_ai_label(struct cursor *cursor)
+{
+    struct ky_scene_buffer *label = cursor->ai_label;
+    int x = floor(cursor->lx);
+    int y = floor(cursor->ly);
+    int size = cursor->xcursor_manager ? cursor->xcursor_manager->size : 24;
+    int label_x = x + size * 2 / 3;
+    int label_y = y + size / 2;
+
+    struct wlr_output_layout *layout = cursor->seat->layout;
+    struct wlr_output *output = wlr_output_layout_output_at(layout, cursor->lx, cursor->ly);
+    if (output) {
+        struct wlr_box box;
+        wlr_output_layout_get_box(layout, output, &box);
+        if (label_x + label->dst_width > box.x + box.width) {
+            label_x = x - label->dst_width - 6;
+        }
+        if (label_y + label->dst_height > box.y + box.height) {
+            label_y = y - label->dst_height - 6;
+        }
+        if (label_x < box.x) {
+            label_x = box.x;
+        }
+        if (label_y < box.y) {
+            label_y = box.y;
+        }
+    }
+    ky_scene_node_set_position(&label->node, label_x, label_y);
+}
+
 void cursor_move(struct cursor *cursor, struct wlr_input_device *dev, double x, double y,
                  bool delta, bool absolute)
 {
@@ -1059,8 +1103,16 @@ void cursor_move(struct cursor *cursor, struct wlr_input_device *dev, double x, 
         wlr_cursor_warp(wlr_cursor, dev, x, y);
     }
 
+    if (cursor->lx != wlr_cursor->x || cursor->ly != wlr_cursor->y) {
+        struct input *input = dev ? input_from_wlr_input(dev) : NULL;
+        cursor->position_from_device = input && !input->prop.is_virtual;
+    }
     cursor->lx = wlr_cursor->x;
     cursor->ly = wlr_cursor->y;
+    ai_input_use_pointer_motion(cursor);
+    if (cursor->ai_label) {
+        cursor_position_ai_label(cursor);
+    }
 }
 
 void cursor_set_hidden(struct cursor *cursor, bool hidden)

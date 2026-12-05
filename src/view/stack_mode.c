@@ -186,11 +186,7 @@ static void stack_mode_view_show_split_screen_switcher(struct view *view, struct
 static void stack_mode_view_click(struct seat *seat, struct view *view, uint32_t button,
                                   bool pressed, enum click_state state)
 {
-    struct kywc_view *kywc_view = &view->base;
-
-    /* active current view */
-    kywc_view_activate(kywc_view);
-    view_set_focus(view, seat);
+    view_activate_for_seat(view, seat);
 }
 
 static void stack_mode_enter(void)

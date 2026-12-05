@@ -55,6 +55,9 @@ extern "C" {
 #include "include/render/pixel_format.h"
 #undef static
 
+#include <wlr/types/wlr_output_layout.h>
+#include <wlr/util/box.h>
+
 #include "include/input/cursor.h"
 #include "include/input/input.h"
 #include "include/input/keyboard.h"
@@ -70,6 +73,7 @@ extern "C" {
 #include "include/util/limit.h"
 #include "include/util/logger.h"
 #include "include/util/spawn.h"
+#include "include/view/session_lock.h"
 #include "include/view/workspace.h"
 #include "include/xwayland.h"
 #include "src/view/view_p.h"

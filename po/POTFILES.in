@@ -1,3 +1,6 @@
+examples/ai_input_request.c
+src/shell/gxde/ai_input_consent_dialog/ai_input_consent_dialog.cc
+src/shell/gxde/ai_input_overlays/ai_input_overlays.cc
 src/view/action.c
 src/view/ssd.c
 src/view/window_menu.c

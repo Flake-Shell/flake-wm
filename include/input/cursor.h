@@ -33,6 +33,7 @@ struct cursor {
     struct wlr_cursor *wlr_cursor;
     struct wlr_xcursor_manager *xcursor_manager;
     struct seat *seat;
+    struct ky_scene_buffer *ai_label;
 
     struct wl_listener motion;
     struct wl_listener motion_absolute;
@@ -84,6 +85,7 @@ struct cursor {
     double lx, ly;
     int image_locks;
     bool client_requested, hidden;
+    bool position_from_device;
 
     /* cached button clicked info */
     uint32_t last_click_time;

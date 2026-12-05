@@ -608,6 +608,11 @@ struct input_manager *input_manager_create(struct server *server)
 
 void input_set_seat(struct input *input, const char *seat)
 {
+    struct seat *target = seat_by_name(seat);
+    if (target && target->is_ai) {
+        return;
+    }
+
     /* already have attached to seat */
     if (input->seat) {
         if (!strcmp(seat, input->seat->name)) {
@@ -618,7 +623,7 @@ void input_set_seat(struct input *input, const char *seat)
         }
     }
 
-    input->seat = seat_by_name(seat);
+    input->seat = target;
     /* create a new seat */
     if (!input->seat) {
         input->seat = seat_create(input_manager, seat);

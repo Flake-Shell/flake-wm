@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: flakewm\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-11 21:57-0600\n"
+"POT-Creation-Date: 2026-12-05 00:27-0600\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -16,6 +16,84 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=CHARSET\n"
 "Content-Transfer-Encoding: 8bit\n"
+
+#: examples/ai_input_request.c:60
+msgid "The user allowed this AI control session."
+msgstr ""
+
+#: examples/ai_input_request.c:75
+msgid "The user denied the AI control request."
+msgstr ""
+
+#: examples/ai_input_request.c:78
+msgid "The request expired without a response."
+msgstr ""
+
+#: examples/ai_input_request.c:82
+msgid "Another AI control request or session is in progress."
+msgstr ""
+
+#: examples/ai_input_request.c:86
+msgid "The desktop is locked or inactive."
+msgstr ""
+
+#: examples/ai_input_request.c:90 examples/ai_input_request.c:125
+msgid "AI control is unavailable on this desktop."
+msgstr ""
+
+#: examples/ai_input_request.c:94
+msgid "The compositor returned an unknown result."
+msgstr ""
+
+#: examples/ai_input_request.c:109
+msgid "Cannot connect to the Wayland desktop."
+msgstr ""
+
+#: examples/ai_input_request.c:122 examples/ai_input_request.c:145
+msgid "The Wayland connection closed."
+msgstr ""
+
+#: examples/ai_input_request.c:136
+msgid "Could not send the AI control request."
+msgstr ""
+
+#: examples/ai_input_request.c:139
+msgid "Waiting for your permission to use AI control."
+msgstr ""
+
+#: src/shell/gxde/ai_input_consent_dialog/ai_input_consent_dialog.cc:258
+msgid "Allow the AI agent to control your computer?"
+msgstr ""
+
+#: src/shell/gxde/ai_input_consent_dialog/ai_input_consent_dialog.cc:260
+msgid ""
+"Your AI agent is requesting permission to control your computer. Granting "
+"permission will let the AI agent control your mouse and keyboard. Only allow "
+"AI agents you trust to use this session. If you did not ask an AI agent to "
+"control your computer, deny this request."
+msgstr ""
+
+#: src/shell/gxde/ai_input_consent_dialog/ai_input_consent_dialog.cc:266
+msgid "Your permission applies only to this request."
+msgstr ""
+
+#: src/shell/gxde/ai_input_consent_dialog/ai_input_consent_dialog.cc:399
+msgid "Deny"
+msgstr ""
+
+#: src/shell/gxde/ai_input_consent_dialog/ai_input_consent_dialog.cc:400
+msgid "Allow this session"
+msgstr ""
+
+#. TRANSLATORS: Short label next to the AI-controlled mouse pointer.
+#: src/shell/gxde/ai_input_overlays/ai_input_overlays.cc:54
+msgid "AI Agent"
+msgstr ""
+
+#. TRANSLATORS: Warning shown while a client has an active AI input session.
+#: src/shell/gxde/ai_input_overlays/ai_input_overlays.cc:95
+msgid "Your computer is being controlled by an AI agent"
+msgstr ""
 
 #: src/view/action.c:125
 msgid "Screenshot"
@@ -65,6 +143,6 @@ msgstr ""
 msgid "Move to Workspace Right"
 msgstr ""
 
-#: src/view/workspace.c:384
+#: src/view/workspace.c:388
 msgid "Desktop"
 msgstr ""
