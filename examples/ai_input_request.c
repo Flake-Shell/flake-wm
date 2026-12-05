@@ -19,11 +19,13 @@ enum result {
     TIMED_OUT = 4,
     BUSY = 5,
     INACTIVE = 6,
+    REVOKED = 7,
 };
 
 struct request {
     struct gxde_ai_input_use_manager_v1 *manager;
     bool finished;
+    bool wait;
     enum result result;
 };
 
@@ -56,7 +58,7 @@ static void registry_global_remove(void *data, struct wl_registry *registry, uin
 static void session_ready(void *data, struct gxde_ai_input_use_session_v1 *session, uint32_t seat)
 {
     struct request *request = data;
-    request->finished = true;
+    request->finished = !request->wait;
     request->result = report(APPROVED, "APPROVED", tr("The user allowed this AI control session."));
 }
 
@@ -85,6 +87,10 @@ static void session_closed(void *data, struct gxde_ai_input_use_session_v1 *sess
         request->result = report(INACTIVE, "INACTIVE",
                                  tr("The desktop is locked or inactive."));
         break;
+    case GXDE_AI_INPUT_USE_SESSION_V1_CLOSE_REASON_REVOKED:
+        request->result = report(REVOKED, "REVOKED",
+                                 tr("The user ended the AI control session."));
+        break;
     case GXDE_AI_INPUT_USE_SESSION_V1_CLOSE_REASON_UNAVAILABLE:
         request->result = report(UNAVAILABLE, "UNAVAILABLE",
                                  tr("AI control is unavailable on this desktop."));
@@ -96,20 +102,26 @@ static void session_closed(void *data, struct gxde_ai_input_use_session_v1 *sess
     }
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
 #if HAVE_NLS
     setlocale(LC_ALL, "");
     bindtextdomain(GETTEXT_PACKAGE, LOCALEDIR);
     textdomain(GETTEXT_PACKAGE);
 #endif
+    const bool wait = argc == 2 && strcmp(argv[1], "--wait") == 0;
+    if (argc != 1 && !wait) {
+        fprintf(stderr, "%s [--wait]\n", argv[0]);
+        return CONNECTION_ERROR;
+    }
+
     struct wl_display *display = wl_display_connect(NULL);
     if (!display) {
         return report(CONNECTION_ERROR, "CONNECTION_ERROR",
                       tr("Cannot connect to the Wayland desktop."));
     }
 
-    struct request request = { 0 };
+    struct request request = { .wait = wait };
     enum result result;
     struct wl_registry *registry = wl_display_get_registry(display);
     const struct wl_registry_listener registry_listener = {

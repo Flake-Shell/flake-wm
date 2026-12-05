@@ -21,11 +21,11 @@ struct server;
 /** Register the AI input global if enabled for this compositor. */
 bool ai_input_use_create(struct server* server, struct input_manager* input);
 
-/** Consume a pointer button event that targets the consent prompt. */
+/** Route local clicks to the consent prompt or active-session stop button. */
 bool ai_input_use_pointer_button(struct input* device, double x, double y,
                                  uint32_t button, bool pressed);
 
-/** Refresh the prompt when the pointer position changes. */
+/** Refresh the AI session controls when the pointer position changes. */
 void ai_input_use_pointer_motion(const struct cursor* cursor);
 
 /** Cancel a pending request or active session when the desktop locks. */

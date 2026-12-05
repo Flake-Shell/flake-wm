@@ -11,6 +11,8 @@ extern "C" {
 
 #include <algorithm>
 #include <array>
+#include <memory>
+#include <new>
 
 #include "include/nls.h"
 #include "src/c_compact.h"
@@ -86,49 +88,111 @@ ky_scene_buffer* CreateAiInputCursorLabel(ky_scene_tree* parent) {
   return label;
 }
 
-/** Render the status once and share the image across the active outputs. */
-wlr_buffer* DrawAiInputControlStatus() {
-  constexpr int kFontSize = 11;
-  constexpr int kPadding = 14;
-  constexpr char kFont[] = "Sans";
-  // TRANSLATORS: Warning shown while a client has an active AI input session.
-  const char* text = tr("Your computer is being controlled by an AI agent");
-  int width = 0;
-  int height = 0;
-  painter_get_text_size(text, kFont, kFontSize, &width, &height);
+namespace {
 
-  std::array<float, 4> background = {0.76F, 0.07F, 0.13F, 0.97F};
-  std::array<float, 4> foreground = {1.0F, 1.0F, 1.0F, 1.0F};
+constexpr int kButtonInset = 4;
+constexpr int kFontSize = 11;
+constexpr char kFont[] = "Sans";
+
+struct DropBuffer {
+  void operator()(wlr_buffer* buffer) const { wlr_buffer_drop(buffer); }
+};
+
+using Buffer = std::unique_ptr<wlr_buffer, DropBuffer>;
+
+/** Owns the shared banner artwork and the scene nodes for each output. */
+class ControlStatus final : public AiInputControlStatus {
+ public:
+  explicit ControlStatus(ky_scene_tree* parent) : parent_(parent) {}
+  ~ControlStatus() override {
+    if (tree_ != nullptr) {
+      ky_scene_node_destroy(&tree_->node);
+    }
+  }
+
+  bool Show(wlr_output_layout* layout);
+  bool Reposition(wlr_output_layout* layout) override;
+  bool HitTestStop(double x, double y) const override {
+    return FindButton(x, y) != nullptr;
+  }
+  void SetStopPressed(double x, double y, bool pressed) override;
+
+ private:
+  ky_scene_buffer* FindButton(double x, double y) const;
+
+  ky_scene_tree* parent_;
+  ky_scene_tree* tree_ = nullptr;
+  ky_scene_tree* buttons_ = nullptr;
+  ky_scene_buffer* pressed_ = nullptr;
+  Buffer banner_;
+  Buffer button_;
+  int width_ = 0;
+  int height_ = 0;
+  int button_width_ = 0;
+  bool right_to_left_ = false;
+};
+
+bool ControlStatus::Show(wlr_output_layout* layout) {
+  constexpr int kPadding = 14;
+  // TRANSLATORS: Warning shown while a client has an active AI input session.
+  const char* warning = tr("Your computer is being controlled by an AI agent");
+  // TRANSLATORS: Button that immediately revokes an active AI control session.
+  const char* stop = tr("Stop AI control");
+  right_to_left_ = IsRightToLeft(warning);
+
+  int warning_width = 0;
+  int warning_height = 0;
+  int stop_width = 0;
+  int stop_height = 0;
+  painter_get_text_size(warning, kFont, kFontSize, &warning_width,
+                        &warning_height);
+  painter_get_text_size(stop, kFont, kFontSize, &stop_width, &stop_height);
+  button_width_ = stop_width + 2 * kPadding;
+  width_ = warning_width + 2 * kPadding + button_width_ + kButtonInset;
+  height_ = std::max(warning_height, stop_height) + 16;
+
+  std::array<float, 4> red = {0.76F, 0.07F, 0.13F, 0.97F};
+  std::array<float, 4> white = {1.0F, 1.0F, 1.0F, 1.0F};
   draw_info info = {};
-  info.width = width + 2 * kPadding;
-  info.height = height + 12;
+  info.width = width_;
+  info.height = height_;
   info.scale = 2.0F;
-  info.solid_rgba = background.data();
+  info.solid_rgba = red.data();
   info.corner_mask = CORNER_MASK_ALL;
   info.corner_radius = 8.0F;
-  info.text = text;
+  info.text = warning;
   info.font = kFont;
-  info.font_rgba = foreground.data();
+  info.font_rgba = white.data();
   info.font_size = kFontSize;
   info.align = TEXT_ALIGN_LEFT;
   info.text_padding_left = kPadding;
-  info.layout_is_right_to_left = IsRightToLeft(text);
-  return painter_draw_buffer(&info);
+  info.layout_is_right_to_left = right_to_left_;
+  banner_.reset(painter_draw_buffer(&info));
+
+  info.width = button_width_;
+  info.height = height_ - 2 * kButtonInset;
+  info.solid_rgba = white.data();
+  info.corner_radius = 5.0F;
+  info.text = stop;
+  info.font_rgba = red.data();
+  info.layout_is_right_to_left = IsRightToLeft(stop);
+  button_.reset(painter_draw_buffer(&info));
+  return banner_ != nullptr && button_ != nullptr && Reposition(layout);
 }
 
-/** Anchor each copy to its output, using logical coordinates and margins. */
-bool UpdateAiInputControlStatus(ky_scene_tree* parent,
-                                wlr_output_layout* layout, wlr_buffer* buffer,
-                                ky_scene_tree*& status_tree) {
+bool ControlStatus::Reposition(wlr_output_layout* layout) {
   constexpr int kMargin = 16;
-  auto* tree = ky_scene_tree_create(parent);
+  auto* tree = ky_scene_tree_create(parent_);
   if (tree == nullptr) {
     return false;
   }
+  auto* backgrounds = ky_scene_tree_create(tree);
+  auto* buttons = ky_scene_tree_create(tree);
+  if (backgrounds == nullptr || buttons == nullptr) {
+    ky_scene_node_destroy(&tree->node);
+    return false;
+  }
 
-  int width = 0;
-  int height = 0;
-  painter_buffer_get_dest_size(buffer, &width, &height);
   for (auto* link = layout->outputs.next; link != &layout->outputs;
        link = link->next) {
     const auto* entry = wl_container_of(
@@ -141,25 +205,80 @@ bool UpdateAiInputControlStatus(ky_scene_tree* parent,
 
     const int margin = std::min({kMargin, box.width / 4, box.height / 4});
     const double scale =
-        std::min({1.0, static_cast<double>(box.width - 2 * margin) / width,
-                  static_cast<double>(box.height - 2 * margin) / height});
-    const int overlay_width = std::max(1, static_cast<int>(width * scale));
-    const int overlay_height = std::max(1, static_cast<int>(height * scale));
-    auto* overlay = CreateOverlay(tree, buffer, overlay_width, overlay_height);
-    if (overlay == nullptr) {
+        std::min({1.0, static_cast<double>(box.width - 2 * margin) / width_,
+                  static_cast<double>(box.height - 2 * margin) / height_});
+    const int width = std::max(1, static_cast<int>(width_ * scale));
+    const int height = std::max(1, static_cast<int>(height_ * scale));
+    const int button_width =
+        std::max(1, static_cast<int>(button_width_ * scale));
+    const int inset = static_cast<int>(kButtonInset * scale);
+    auto* banner = CreateOverlay(backgrounds, banner_.get(), width, height);
+    auto* button =
+        CreateOverlay(buttons, button_.get(), button_width, height - 2 * inset);
+    if (banner == nullptr || button == nullptr) {
       ky_scene_node_destroy(&tree->node);
       return false;
     }
-    ky_scene_node_set_position(&overlay->node,
-                               box.x + box.width - overlay_width - margin,
-                               box.y + margin);
+
+    const int x = box.x + box.width - width - margin;
+    const int y = box.y + margin;
+    ky_scene_node_set_position(&banner->node, x, y);
+    const int button_x = right_to_left_ ? inset : width - button_width - inset;
+    ky_scene_node_set_position(&button->node, x + button_x, y + inset);
   }
 
-  if (status_tree != nullptr) {
-    ky_scene_node_destroy(&status_tree->node);
+  if (wl_list_empty(&buttons->children)) {
+    ky_scene_node_destroy(&tree->node);
+    return false;
   }
-  status_tree = tree;
+  if (tree_ != nullptr) {
+    ky_scene_node_destroy(&tree_->node);
+  }
+  tree_ = tree;
+  buttons_ = buttons;
+  pressed_ = nullptr;
   return true;
+}
+
+ky_scene_buffer* ControlStatus::FindButton(double x, double y) const {
+  for (auto* link = buttons_->children.prev; link != &buttons_->children;
+       link = link->prev) {
+    auto* node =
+        wl_container_of(link, static_cast<ky_scene_node*>(nullptr), link);
+    auto* button = ky_scene_buffer_from_node(node);
+    wlr_box box = {0, 0, button->dst_width, button->dst_height};
+    if (ky_scene_node_coords(node, &box.x, &box.y) &&
+        wlr_box_contains_point(&box, x, y)) {
+      return button;
+    }
+  }
+  return nullptr;
+}
+
+void ControlStatus::SetStopPressed(double x, double y, bool pressed) {
+  auto* button = pressed ? FindButton(x, y) : nullptr;
+  if (button == pressed_) {
+    return;
+  }
+  if (pressed_ != nullptr) {
+    ky_scene_buffer_set_opacity(pressed_, 1.0F);
+  }
+  pressed_ = button;
+  if (pressed_ != nullptr) {
+    ky_scene_buffer_set_opacity(pressed_, 0.82F);
+  }
+}
+
+}  // namespace
+
+std::unique_ptr<AiInputControlStatus> CreateAiInputControlStatus(
+    ky_scene_tree* parent, wlr_output_layout* layout) {
+  std::unique_ptr<ControlStatus> status(new (std::nothrow)
+                                            ControlStatus(parent));
+  if (status == nullptr || !status->Show(layout)) {
+    return nullptr;
+  }
+  return status;
 }
 
 }  // namespace shell

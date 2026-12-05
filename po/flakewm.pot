@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: flakewm\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-05 00:27-0600\n"
+"POT-Creation-Date: 2026-12-05 10:02-0600\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -17,47 +17,51 @@ msgstr ""
 "Content-Type: text/plain; charset=CHARSET\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-#: examples/ai_input_request.c:60
+#: examples/ai_input_request.c:62
 msgid "The user allowed this AI control session."
 msgstr ""
 
-#: examples/ai_input_request.c:75
+#: examples/ai_input_request.c:77
 msgid "The user denied the AI control request."
 msgstr ""
 
-#: examples/ai_input_request.c:78
+#: examples/ai_input_request.c:80
 msgid "The request expired without a response."
 msgstr ""
 
-#: examples/ai_input_request.c:82
+#: examples/ai_input_request.c:84
 msgid "Another AI control request or session is in progress."
 msgstr ""
 
-#: examples/ai_input_request.c:86
+#: examples/ai_input_request.c:88
 msgid "The desktop is locked or inactive."
 msgstr ""
 
-#: examples/ai_input_request.c:90 examples/ai_input_request.c:125
+#: examples/ai_input_request.c:92
+msgid "The user ended the AI control session."
+msgstr ""
+
+#: examples/ai_input_request.c:96 examples/ai_input_request.c:137
 msgid "AI control is unavailable on this desktop."
 msgstr ""
 
-#: examples/ai_input_request.c:94
+#: examples/ai_input_request.c:100
 msgid "The compositor returned an unknown result."
 msgstr ""
 
-#: examples/ai_input_request.c:109
+#: examples/ai_input_request.c:121
 msgid "Cannot connect to the Wayland desktop."
 msgstr ""
 
-#: examples/ai_input_request.c:122 examples/ai_input_request.c:145
+#: examples/ai_input_request.c:134 examples/ai_input_request.c:157
 msgid "The Wayland connection closed."
 msgstr ""
 
-#: examples/ai_input_request.c:136
+#: examples/ai_input_request.c:148
 msgid "Could not send the AI control request."
 msgstr ""
 
-#: examples/ai_input_request.c:139
+#: examples/ai_input_request.c:151
 msgid "Waiting for your permission to use AI control."
 msgstr ""
 
@@ -86,13 +90,18 @@ msgid "Allow this session"
 msgstr ""
 
 #. TRANSLATORS: Short label next to the AI-controlled mouse pointer.
-#: src/shell/gxde/ai_input_overlays/ai_input_overlays.cc:54
+#: src/shell/gxde/ai_input_overlays/ai_input_overlays.cc:56
 msgid "AI Agent"
 msgstr ""
 
 #. TRANSLATORS: Warning shown while a client has an active AI input session.
-#: src/shell/gxde/ai_input_overlays/ai_input_overlays.cc:95
+#: src/shell/gxde/ai_input_overlays/ai_input_overlays.cc:138
 msgid "Your computer is being controlled by an AI agent"
+msgstr ""
+
+#. TRANSLATORS: Button that immediately revokes an active AI control session.
+#: src/shell/gxde/ai_input_overlays/ai_input_overlays.cc:140
+msgid "Stop AI control"
 msgstr ""
 
 #: src/view/action.c:125

@@ -715,5 +715,8 @@ if(AI_INPUT_DBUS_RUN_SESSION AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
   add_test(NAME ai-input-use-disabled
     COMMAND "${AI_INPUT_DBUS_RUN_SESSION}" -- sh "${PROJECT_SOURCE_DIR}/tests/run-ai-input-use.sh"
       "$<TARGET_FILE:flakewm>" "$<TARGET_FILE:ai-input-use-test>" 0)
-  set_tests_properties(ai-input-use ai-input-use-disabled PROPERTIES TIMEOUT 30)
+  add_test(NAME ai-input-use-revoke
+    COMMAND "${AI_INPUT_DBUS_RUN_SESSION}" -- sh "${PROJECT_SOURCE_DIR}/tests/run-ai-input-use.sh"
+      "$<TARGET_FILE:flakewm>" "$<TARGET_FILE:ai-input-use-test>" revoke)
+  set_tests_properties(ai-input-use ai-input-use-disabled ai-input-use-revoke PROPERTIES TIMEOUT 30)
 endif()

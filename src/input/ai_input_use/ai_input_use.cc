@@ -7,10 +7,6 @@
 #include <linux/input-event-codes.h>
 #include <wayland-server-core.h>
 
-extern "C" {
-#include <wlr/types/wlr_buffer.h>
-}
-
 #include <algorithm>
 #include <bitset>
 #include <cstdint>
@@ -52,8 +48,7 @@ struct Session {
   seat* input_seat;
   wl_listener seat_destroy = {};
   wl_listener layout_change = {};
-  wlr_buffer* status_buffer = nullptr;
-  ky_scene_tree* status_tree = nullptr;
+  std::unique_ptr<shell::AiInputControlStatus> status;
   std::bitset<kButtonCount> buttons;
 };
 
@@ -73,11 +68,12 @@ struct PendingRequest {
 Session* active_session = nullptr;
 PendingRequest* pending_request = nullptr;
 
-bool RepositionControlStatus(Session& session) {
-  return shell::UpdateAiInputControlStatus(
-      &session.input_seat->scene->tree, session.input_seat->layout,
-      session.status_buffer, session.status_tree);
-}
+// A swallowed press must still swallow its release if the session ends.
+struct StopPress {
+  wl_listener pointer_destroy = {};
+  ::input* pointer = nullptr;
+  bool can_revoke = false;
+} stop_press;
 
 wl_fixed_t ToFixed(double value) {
   const double min =
@@ -95,11 +91,11 @@ void SendPosition(const Session& session) {
 /** Detach the protocol object and remove its visible overlays. */
 void DetachSession(Session* session) {
   active_session = nullptr;
+  stop_press.can_revoke = false;
   wl_resource_set_user_data(session->resource, nullptr);
   wl_list_remove(&session->seat_destroy.link);
   wl_list_remove(&session->layout_change.link);
-  ky_scene_node_destroy(&session->status_tree->node);
-  wlr_buffer_drop(session->status_buffer);
+  session->status.reset();
   auto* pointer = session->input_seat->cursor;
   auto* label = pointer->ai_label;
   pointer->ai_label = nullptr;
@@ -122,20 +118,22 @@ void DestroySession(Session* session) {
   delete session;
 }
 
-void HandleLayoutChange(wl_listener* listener, void* /*data*/) {
-  auto* session =
-      wl_container_of(listener, static_cast<Session*>(nullptr), layout_change);
-  if (!RepositionControlStatus(*session)) {
-    gxde_ai_input_use_session_v1_send_closed(
-        session->resource,
-        GXDE_AI_INPUT_USE_SESSION_V1_CLOSE_REASON_UNAVAILABLE);
-    DestroySession(session);
+void CloseSession(Session* session, uint32_t reason) {
+  gxde_ai_input_use_session_v1_send_closed(session->resource, reason);
+  DestroySession(session);
+}
+
+void HandleLayoutChange(wl_listener* /*listener*/, void* /*data*/) {
+  auto* session = active_session;
+  stop_press.can_revoke = false;
+  if (!session->status->Reposition(session->input_seat->layout)) {
+    CloseSession(session,
+                 GXDE_AI_INPUT_USE_SESSION_V1_CLOSE_REASON_UNAVAILABLE);
   }
 }
 
-void HandleSeatDestroy(wl_listener* listener, void* /*data*/) {
-  auto* session =
-      wl_container_of(listener, static_cast<Session*>(nullptr), seat_destroy);
+void HandleSeatDestroy(wl_listener* /*listener*/, void* /*data*/) {
+  auto* session = active_session;
   gxde_ai_input_use_session_v1_send_closed(
       session->resource, GXDE_AI_INPUT_USE_SESSION_V1_CLOSE_REASON_UNAVAILABLE);
   DetachSession(session);
@@ -301,8 +299,8 @@ void StartSession(Manager* manager, wl_resource* resource) {
     return;
   }
 
-  auto* session = new (std::nothrow)
-      Session{.resource = resource, .input_seat = nullptr, .buttons = {}};
+  auto* session = new (std::nothrow) Session{
+      .resource = resource, .input_seat = nullptr, .status = {}, .buttons = {}};
   if (session == nullptr) {
     wl_resource_post_no_memory(resource);
     return;
@@ -325,13 +323,14 @@ void StartSession(Manager* manager, wl_resource* resource) {
   }
 
   session->input_seat = input_seat;
-  session->status_buffer = shell::DrawAiInputControlStatus();
-  if (session->status_buffer == nullptr || !RepositionControlStatus(*session)) {
-    wlr_buffer_drop(session->status_buffer);
+  session->status = shell::CreateAiInputControlStatus(&compositor->scene->tree,
+                                                      compositor->layout);
+  if (session->status == nullptr) {
     ky_scene_node_destroy(&label->node);
     seat_destroy(input_seat);
     delete session;
-    wl_resource_post_no_memory(resource);
+    gxde_ai_input_use_session_v1_send_closed(
+        resource, GXDE_AI_INPUT_USE_SESSION_V1_CLOSE_REASON_UNAVAILABLE);
     return;
   }
 
@@ -466,6 +465,66 @@ void HandleConsentMotion(const cursor* pointer) {
   request->dialog->SetPointer(area, request->pressed_area);
 }
 
+void ClearStopPress() {
+  wl_list_remove(&stop_press.pointer_destroy.link);
+  stop_press.pointer = nullptr;
+  stop_press.can_revoke = false;
+}
+
+void HandleStopDeviceDestroyed(wl_listener* /*listener*/, void* /*data*/) {
+  if (stop_press.can_revoke) {
+    active_session->status->SetStopPressed(0, 0, false);
+  }
+  ClearStopPress();
+}
+
+/** Require the same local pointer to press and release the stop button. */
+bool HandleStopClick(::input* device, double x, double y, uint32_t button,
+                     bool pressed) {
+  if (button != BTN_LEFT || device == nullptr || device->prop.is_virtual ||
+      device->seat->is_ai) {
+    return false;
+  }
+
+  const auto* pointer = device->seat->cursor;
+  const bool local_position = pointer->position_from_device && !pointer->hidden;
+  if (stop_press.pointer == device) {
+    if (!pressed) {
+      const bool revoke = stop_press.can_revoke && local_position &&
+                          active_session->status->HitTestStop(x, y);
+      if (stop_press.can_revoke) {
+        active_session->status->SetStopPressed(x, y, false);
+      }
+      ClearStopPress();
+      if (revoke) {
+        CloseSession(active_session,
+                     GXDE_AI_INPUT_USE_SESSION_V1_CLOSE_REASON_REVOKED);
+      }
+    }
+    return true;
+  }
+
+  if (!pressed || stop_press.pointer != nullptr || active_session == nullptr ||
+      !local_position || !active_session->status->HitTestStop(x, y)) {
+    return false;
+  }
+  stop_press.pointer = device;
+  stop_press.can_revoke = true;
+  stop_press.pointer_destroy.notify = HandleStopDeviceDestroyed;
+  wl_signal_add(&device->events.destroy, &stop_press.pointer_destroy);
+  active_session->status->SetStopPressed(x, y, true);
+  return true;
+}
+
+void HandlePointerMotion(const cursor* pointer) {
+  HandleConsentMotion(pointer);
+  if (stop_press.can_revoke && stop_press.pointer->seat == pointer->seat) {
+    active_session->status->SetStopPressed(
+        pointer->lx, pointer->ly,
+        pointer->position_from_device && !pointer->hidden);
+  }
+}
+
 constexpr struct gxde_ai_input_use_manager_v1_interface kManagerImpl = {
     .destroy = HandleDestroy,
     .create_session = HandleCreateSession,
@@ -523,10 +582,8 @@ void RevokeSession() {
     ClosePending(GXDE_AI_INPUT_USE_SESSION_V1_CLOSE_REASON_INACTIVE);
   }
   if (active_session != nullptr) {
-    gxde_ai_input_use_session_v1_send_closed(
-        active_session->resource,
-        GXDE_AI_INPUT_USE_SESSION_V1_CLOSE_REASON_INACTIVE);
-    DestroySession(active_session);
+    CloseSession(active_session,
+                 GXDE_AI_INPUT_USE_SESSION_V1_CLOSE_REASON_INACTIVE);
   }
 }
 
@@ -545,10 +602,11 @@ void ai_input_use_revoke() { flakewm::input::RevokeSession(); }
 // NOLINTNEXTLINE(readability-identifier-naming)
 bool ai_input_use_pointer_button(struct input* device, double x, double y,
                                  uint32_t button, bool pressed) {
-  return flakewm::input::HandleConsentClick(device, x, y, button, pressed);
+  return flakewm::input::HandleStopClick(device, x, y, button, pressed) ||
+         flakewm::input::HandleConsentClick(device, x, y, button, pressed);
 }
 
 // NOLINTNEXTLINE(readability-identifier-naming)
 void ai_input_use_pointer_motion(const struct cursor* cursor) {
-  flakewm::input::HandleConsentMotion(cursor);
+  flakewm::input::HandlePointerMotion(cursor);
 }

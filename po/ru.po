@@ -85,3 +85,12 @@ msgstr "ИИ-агент"
 #: src/shell/gxde/ai_input_overlays/ai_input_overlays.cc:95
 msgid "Your computer is being controlled by an AI agent"
 msgstr "Сейчас вашим компьютером управляет ИИ-агент"
+
+#. TRANSLATORS: Button that immediately revokes an active AI control session.
+#: src/shell/gxde/ai_input_overlays/ai_input_overlays.cc:140
+msgid "Stop AI control"
+msgstr "Остановить управление ИИ"
+
+#: examples/ai_input_request.c:92
+msgid "The user ended the AI control session."
+msgstr "Пользователь завершил сеанс управления с помощью ИИ."

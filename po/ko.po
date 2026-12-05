@@ -85,3 +85,12 @@ msgstr "AI 에이전트"
 #: src/shell/gxde/ai_input_overlays/ai_input_overlays.cc:95
 msgid "Your computer is being controlled by an AI agent"
 msgstr "AI 에이전트가 컴퓨터를 제어하고 있습니다"
+
+#. TRANSLATORS: Button that immediately revokes an active AI control session.
+#: src/shell/gxde/ai_input_overlays/ai_input_overlays.cc:140
+msgid "Stop AI control"
+msgstr "AI 제어 종료"
+
+#: examples/ai_input_request.c:92
+msgid "The user ended the AI control session."
+msgstr "사용자가 AI 제어 세션을 종료했습니다."

@@ -85,3 +85,12 @@ msgstr "وكيل الذكاء الاصطناعي"
 #: src/shell/gxde/ai_input_overlays/ai_input_overlays.cc:95
 msgid "Your computer is being controlled by an AI agent"
 msgstr "وكيل ذكاء اصطناعي يتحكم الآن في حاسوبك"
+
+#. TRANSLATORS: Button that immediately revokes an active AI control session.
+#: src/shell/gxde/ai_input_overlays/ai_input_overlays.cc:140
+msgid "Stop AI control"
+msgstr "إيقاف تحكم الذكاء الاصطناعي"
+
+#: examples/ai_input_request.c:92
+msgid "The user ended the AI control session."
+msgstr "أنهى المستخدم جلسة تحكم وكيل الذكاء الاصطناعي."

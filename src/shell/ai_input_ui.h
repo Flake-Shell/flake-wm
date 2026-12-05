@@ -9,7 +9,6 @@
 
 struct ky_scene_buffer;
 struct ky_scene_tree;
-struct wlr_buffer;
 struct wlr_output_layout;
 
 namespace flakewm {  // NOLINT(modernize-concat-nested-namespaces)
@@ -39,13 +38,24 @@ std::unique_ptr<AiInputConsentDialog> CreateAiInputConsentDialog(
 /** Attach the translated AI pointer label to the scene. */
 ky_scene_buffer* CreateAiInputCursorLabel(ky_scene_tree* parent);
 
-/** Render the shared status banner. The caller owns the returned buffer. */
-wlr_buffer* DrawAiInputControlStatus();
+/** Shows the active session banner and locates its stop button. */
+class AiInputControlStatus {
+ public:
+  virtual ~AiInputControlStatus() = default;
 
-/** Replace the status overlays, keeping the old tree on failure. */
-bool UpdateAiInputControlStatus(ky_scene_tree* parent,
-                                wlr_output_layout* layout, wlr_buffer* buffer,
-                                ky_scene_tree*& status_tree);
+  /** Move the banners after an output change. */
+  virtual bool Reposition(wlr_output_layout* layout) = 0;
+
+  /** Return whether the pointer hotspot is inside any stop button. */
+  virtual bool HitTestStop(double x, double y) const = 0;
+
+  /** Show pressed feedback on the button under the pointer. */
+  virtual void SetStopPressed(double x, double y, bool pressed) = 0;
+};
+
+/** Create the active-session banner in the current shell style. */
+std::unique_ptr<AiInputControlStatus> CreateAiInputControlStatus(
+    ky_scene_tree* parent, wlr_output_layout* layout);
 
 }  // namespace shell
 }  // namespace flakewm

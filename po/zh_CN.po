@@ -124,3 +124,12 @@ msgstr "无法发送 AI 控制请求。"
 
 msgid "Waiting for your permission to use AI control."
 msgstr "正在等待用户授权 AI 控制。"
+
+#. TRANSLATORS: Button that immediately revokes an active AI control session.
+#: src/shell/gxde/ai_input_overlays/ai_input_overlays.cc:140
+msgid "Stop AI control"
+msgstr "结束 AI 控制"
+
+#: examples/ai_input_request.c:92
+msgid "The user ended the AI control session."
+msgstr "用户已结束 AI 控制会话。"

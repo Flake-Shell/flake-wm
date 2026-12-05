@@ -59,6 +59,7 @@
       <entry name="inactive" value="2" summary="the desktop session is locked or inactive"/>
       <entry name="denied" value="3" summary="the user denied the request"/>
       <entry name="timed_out" value="4" summary="the request expired without a response"/>
+      <entry name="revoked" value="5" summary="the user ended the active session"/>
     </enum>
 
     <request name="destroy" type="destructor"/>
@@ -120,8 +121,9 @@
         This is the last event. Input requests are ignored. The client should
         report the reason to its caller and destroy the session object.
         Denied means that the user explicitly rejected the request. Timed out
-        means that the user did not respond. An AI agent should treat denied
-        as a final decision for the current request.
+        means that the user did not respond. Revoked means that the user
+        withdrew permission after ready. An AI agent should treat denied and
+        revoked as final decisions for the current request.
       </description>
       <arg name="reason" type="uint" enum="close_reason"/>
     </event>

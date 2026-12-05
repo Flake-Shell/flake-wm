@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 #include <wayland-client.h>
 
@@ -84,9 +85,9 @@ static const struct wl_registry_listener registry_listener = {
     .global_remove = registry_remove,
 };
 
-static void connect_to_compositor(struct connection *connection)
+static void connect_to_compositor(struct connection *connection, const char *socket)
 {
-    connection->display = wl_display_connect(NULL);
+    connection->display = wl_display_connect(socket);
     CHECK(connection->display);
     connection->registry = wl_display_get_registry(connection->display);
     wl_registry_add_listener(connection->registry, &registry_listener, connection);
@@ -240,6 +241,28 @@ static const struct wl_keyboard_listener keyboard_listener = {
     .key = keyboard_key,
 };
 
+static void move_pointer(struct zwlr_virtual_pointer_v1 *pointer, unsigned x, unsigned y,
+                         unsigned time)
+{
+    zwlr_virtual_pointer_v1_motion_absolute(pointer, time, x, y, 1280, 720);
+    zwlr_virtual_pointer_v1_frame(pointer);
+}
+
+static void send_click_button(struct zwlr_virtual_pointer_v1 *pointer, bool pressed, unsigned time)
+{
+    zwlr_virtual_pointer_v1_button(pointer, time, BTN_LEFT, pressed ? WL_POINTER_BUTTON_STATE_PRESSED
+                                                                : WL_POINTER_BUTTON_STATE_RELEASED);
+    zwlr_virtual_pointer_v1_frame(pointer);
+}
+
+static void sync_parent(struct connection *parent, struct connection *nested)
+{
+    CHECK(wl_display_roundtrip(parent->display) >= 0);
+    /* The parent and nested compositor dispatch their display sockets independently. */
+    nanosleep(&(struct timespec){ .tv_nsec = 50000000 }, NULL);
+    CHECK(wl_display_roundtrip(nested->display) >= 0);
+}
+
 static struct wl_buffer *create_buffer(struct wl_shm *shm, int width, int height)
 {
     FILE *file = tmpfile();
@@ -257,8 +280,18 @@ static struct wl_buffer *create_buffer(struct wl_shm *shm, int width, int height
 }
 
 static void test_input(struct connection *connection,
-                       struct gxde_ai_input_use_session_v1 *session, struct session_state *state)
+                       struct gxde_ai_input_use_session_v1 *session, struct session_state *state,
+                       struct zwlr_virtual_pointer_v1 *local, struct connection *parent)
 {
+    if (local) {
+        gxde_ai_input_use_session_v1_move(session, wl_fixed_from_int(1200), wl_fixed_from_int(32));
+        gxde_ai_input_use_session_v1_button(session, BTN_LEFT,
+                                            GXDE_AI_INPUT_USE_SESSION_V1_STATE_PRESSED);
+        gxde_ai_input_use_session_v1_button(session, BTN_LEFT,
+                                            GXDE_AI_INPUT_USE_SESSION_V1_STATE_RELEASED);
+        CHECK(wl_display_roundtrip(connection->display) >= 0);
+        CHECK(state->reason == -1);
+    }
     struct target target = { 0 };
     struct wl_surface *surface = wl_compositor_create_surface(connection->compositor);
     struct xdg_surface *xdg_surface = xdg_wm_base_get_xdg_surface(connection->shell, surface);
@@ -284,7 +317,10 @@ static void test_input(struct connection *connection,
     const wl_fixed_t x = wl_fixed_from_int(400), y = wl_fixed_from_int(300);
     gxde_ai_input_use_session_v1_move(session, x, y);
     gxde_ai_input_use_session_v1_button(session, BTN_LEFT, GXDE_AI_INPUT_USE_SESSION_V1_STATE_PRESSED);
-    gxde_ai_input_use_session_v1_button(session, BTN_LEFT, GXDE_AI_INPUT_USE_SESSION_V1_STATE_RELEASED);
+    if (!local) {
+        gxde_ai_input_use_session_v1_button(session, BTN_LEFT,
+                                            GXDE_AI_INPUT_USE_SESSION_V1_STATE_RELEASED);
+    }
     gxde_ai_input_use_session_v1_scroll(session, GXDE_AI_INPUT_USE_SESSION_V1_AXIS_VERTICAL,
                                       wl_fixed_from_int(10));
     gxde_ai_input_use_session_v1_key(session, KEY_A, GXDE_AI_INPUT_USE_SESSION_V1_STATE_PRESSED);
@@ -292,12 +328,50 @@ static void test_input(struct connection *connection,
     CHECK(wl_display_roundtrip(connection->display) >= 0);
     CHECK(state->x == x && state->y == y);
     CHECK(target.pointer_entered && target.keyboard_entered);
-    CHECK(target.buttons == 2 && target.scrolls == 1 && target.keys == 1);
+    CHECK(target.buttons == (local ? 1 : 2) && target.scrolls == 1 && target.keys == 1);
+
+    if (local) {
+        /* Try the stop button from an untrusted virtual pointer on the nested seat. */
+        struct zwlr_virtual_pointer_v1 *virtual =
+            zwlr_virtual_pointer_manager_v1_create_virtual_pointer(connection->virtual_pointer,
+                                                                  NULL);
+        move_pointer(virtual, 1200, 32, 100);
+        send_click_button(virtual, true, 101);
+        send_click_button(virtual, false, 102);
+        zwlr_virtual_pointer_v1_destroy(virtual);
+        CHECK(wl_display_roundtrip(connection->display) >= 0);
+        CHECK(state->reason == -1);
+
+        /* The parent pointer arrives by the nested compositor's Wayland backend. */
+        move_pointer(local, 1200, 70, 200);
+        send_click_button(local, true, 201);
+        move_pointer(local, 1100, 100, 202);
+        send_click_button(local, false, 203);
+        sync_parent(parent, connection);
+        CHECK(state->reason == -1);
+
+        move_pointer(local, 1200, 70, 210);
+        send_click_button(local, true, 211);
+        send_click_button(local, false, 212);
+        sync_parent(parent, connection);
+        CHECK(state->reason == GXDE_AI_INPUT_USE_SESSION_V1_CLOSE_REASON_REVOKED);
+        CHECK(connection->removed == state->seat);
+
+        gxde_ai_input_use_session_v1_move(session, wl_fixed_from_int(200), wl_fixed_from_int(150));
+        gxde_ai_input_use_session_v1_key(session, KEY_A, GXDE_AI_INPUT_USE_SESSION_V1_STATE_PRESSED);
+        CHECK(wl_display_roundtrip(connection->display) >= 0);
+        CHECK(state->x == x && state->y == y);
+
+        struct session_state next;
+        struct gxde_ai_input_use_session_v1 *fresh = create_session(connection, &next);
+        CHECK(next.reason == -1 && !next.seat);
+        gxde_ai_input_use_session_v1_destroy(fresh);
+    }
 
     gxde_ai_input_use_session_v1_destroy(session);
     CHECK(wl_display_roundtrip(connection->display) >= 0);
     CHECK(connection->removed == state->seat);
-    CHECK(target.keys == 2);
+    CHECK(target.keys == 2 && target.buttons == 2);
     wl_pointer_destroy(pointer);
     wl_keyboard_destroy(keyboard);
     wl_seat_destroy(seat);
@@ -357,7 +431,7 @@ static void check_lock(struct connection *connection,
 int main(int argc, char **argv)
 {
     struct connection connection = { 0 };
-    connect_to_compositor(&connection);
+    connect_to_compositor(&connection, NULL);
     if (argc == 2 && !strcmp(argv[1], "--disabled")) {
         CHECK(!connection.manager);
         disconnect_from_compositor(&connection);
@@ -367,6 +441,27 @@ int main(int argc, char **argv)
     CHECK(connection.manager && connection.default_seat);
     struct session_state state;
     struct gxde_ai_input_use_session_v1 *session = create_session(&connection, &state);
+    if (argc == 3 && !strcmp(argv[1], "--revoked")) {
+        struct connection parent = { 0 };
+        connect_to_compositor(&parent, argv[2]);
+        struct zwlr_virtual_pointer_v1 *local =
+            zwlr_virtual_pointer_manager_v1_create_virtual_pointer(parent.virtual_pointer, NULL);
+        /* Enter the nested window before clicking its English Allow button. */
+        move_pointer(local, 758, 502, 10);
+        sync_parent(&parent, &connection);
+        for (unsigned y = 472; y <= 532 && state.reason == -1 && !state.seat; y += 10) {
+            move_pointer(local, 760, y, y);
+            send_click_button(local, true, y + 1);
+            send_click_button(local, false, y + 2);
+            sync_parent(&parent, &connection);
+        }
+        CHECK(state.reason == -1 && state.seat && state.seat != connection.default_seat);
+        test_input(&connection, session, &state, local, &parent);
+        zwlr_virtual_pointer_v1_destroy(local);
+        disconnect_from_compositor(&parent);
+        disconnect_from_compositor(&connection);
+        return EXIT_SUCCESS;
+    }
     if (argc == 2) {
         /* For running with a parent compositor that can supply the trusted click. */
         while (state.reason == -1 && !state.seat) {
@@ -380,7 +475,7 @@ int main(int argc, char **argv)
             CHECK(!strcmp(argv[1], "--approved"));
             CHECK(state.reason == -1 && state.seat && state.seat != connection.default_seat);
             CHECK(state.seat == connection.latest_seat && state.x > 0 && state.y > 0);
-            test_input(&connection, session, &state);
+            test_input(&connection, session, &state, NULL, NULL);
         }
         disconnect_from_compositor(&connection);
         return EXIT_SUCCESS;
