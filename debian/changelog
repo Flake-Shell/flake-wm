@@ -1,3 +1,9 @@
+flakewm (3.0.7-gxde1) lizhi; urgency=medium
+
+  * 新增GXDE AI computer use协议
+
+ -- CharOfString <root@charofstring.cc>  Sat, 05 Dec 2026 09:32:26 -0600
+
 flakewm (3.0.6-gxde16) lizhi; urgency=medium
 
   * 修复IME行为问题
