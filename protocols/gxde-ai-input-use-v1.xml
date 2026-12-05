@@ -7,8 +7,8 @@
   <interface name="gxde_ai_input_use_manager_v1" version="1">
     <description summary="create an independent AI input seat">
       Create a temporary seat for AI agent to use. The seat has its own virtual
-      pointer & keyboard.
-      The seat has own pointer position & input focus.
+      pointer and keyboard.
+      The seat has own pointer position and input focus.
       An AI label will be drew on the compositor besides the AI pointer.
     </description>
 
