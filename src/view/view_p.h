@@ -233,6 +233,7 @@ typedef void (*layer_shell_iterator_func_t)(struct wlr_layer_surface_v1 *layer_s
 #if HAVE_WLR_LAYER_SHELL
 bool wlr_layer_shell_manager_create(struct server *server);
 void wlr_layer_shell_reconfigure_surface(struct wlr_surface *surface);
+bool wlr_layer_shell_focus_desktop(struct seat *seat);
 /* mapped layer surfaces per output and layer, oldest first */
 void wlr_layer_shell_for_each(layer_shell_iterator_func_t iterator, void *data);
 /* data is the struct wlr_layer_surface_v1, unmap also comes for surfaces destroyed mapped */
@@ -245,6 +246,11 @@ static __attribute__((unused)) inline bool wlr_layer_shell_manager_create(struct
 static __attribute__((unused)) inline void
 wlr_layer_shell_reconfigure_surface(struct wlr_surface *surface)
 {
+}
+static __attribute__((unused)) inline bool wlr_layer_shell_focus_desktop(struct seat *seat)
+{
+    (void)seat;
+    return false;
 }
 static __attribute__((unused)) inline void
 wlr_layer_shell_for_each(layer_shell_iterator_func_t iterator, void *data)

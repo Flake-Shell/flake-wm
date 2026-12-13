@@ -1977,8 +1977,13 @@ void view_manager_show_desktop(bool enabled, bool apply)
     }
 
     /* set focus to desktop after showing desktop */
-    if (apply && enabled && view_manager->desktop) {
-        view_set_focus(view_manager->desktop, input_manager_get_default_seat());
+    if (apply && enabled) {
+        struct seat *seat = input_manager_get_default_seat();
+        if (view_manager->desktop) {
+            view_set_focus(view_manager->desktop, seat);
+        } else {
+            wlr_layer_shell_focus_desktop(seat);
+        }
     }
 
     wl_signal_emit_mutable(&view_manager->events.show_desktop, NULL);

@@ -779,6 +779,72 @@ void wlr_layer_shell_add_map_listener(struct wl_listener *map, struct wl_listene
     wl_signal_add(&manager->events.unmap, unmap);
 }
 
+/* Select without changing focus so output and namespace priority stay independent
+ * of keyboard grabs and the seat's current focus. */
+static struct wlr_layer_surface_v1 *
+layer_shell_find_desktop(const struct wl_list *outputs, const struct kywc_output *preferred_output)
+{
+    struct wlr_layer_surface_v1 *target = NULL;
+    int best_priority = 0;
+    struct layer_output *layer_output;
+    wl_list_for_each(layer_output, outputs, link) {
+        for (int layer = 0; layer < 4; layer++) {
+            struct layer_shell *layer_shell;
+            wl_list_for_each(layer_shell, &layer_output->shells[layer], link) {
+                struct wlr_layer_surface_v1 *surface = layer_shell->layer_surface;
+                if (!surface->surface->mapped ||
+                    surface->current.keyboard_interactive ==
+                        ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE) {
+                    continue;
+                }
+
+                bool desktop_icons = surface->namespace &&
+                                     strcmp(surface->namespace, "dde-shell/desktop-icons") == 0;
+                if (!desktop_icons && surface->current.layer != ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM &&
+                    surface->current.layer != ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND) {
+                    continue;
+                }
+
+                /* Desktop icons on any output beat a fallback on the preferred output. */
+                int priority = desktop_icons ? 3 : 1;
+                if (&layer_output->output->base == preferred_output) {
+                    priority++;
+                }
+                if (priority > best_priority) {
+                    target = surface;
+                    best_priority = priority;
+                    if (priority == 4) {
+                        return target;
+                    }
+                }
+            }
+        }
+    }
+    return target;
+}
+
+bool wlr_layer_shell_focus_desktop(struct seat *seat)
+{
+    if (!manager) {
+        return false;
+    }
+
+    struct kywc_output *preferred_output =
+        seat->cursor ? kywc_output_at_point(seat->cursor->lx, seat->cursor->ly) : NULL;
+    if (!preferred_output) {
+        preferred_output = kywc_output_get_primary();
+    }
+    struct wlr_layer_surface_v1 *target =
+        layer_shell_find_desktop(&manager->outputs, preferred_output);
+    if (!target) {
+        return false;
+    }
+
+    /* Show desktop gives the icon surface focus, not an exclusive keyboard grab. */
+    seat_focus_surface(seat, target->surface);
+    return true;
+}
+
 void wlr_layer_shell_for_each(layer_shell_iterator_func_t iterator, void *data)
 {
     if (!manager) {
