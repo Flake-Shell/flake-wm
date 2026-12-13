@@ -66,6 +66,7 @@ enum LongOption : int {
   kHyprUnixSocketSim,
   kGxdeLsgImmersive,
   kLsgImmersiveClient,
+  kUseMaterialShell,
 };
 
 constexpr option kLongOptions[] = {
@@ -79,6 +80,7 @@ constexpr option kLongOptions[] = {
     {"hypr-unix-socket-sim-enable", no_argument, nullptr, kHyprUnixSocketSim},
     {"gxde-lsg-immersive", no_argument, nullptr, kGxdeLsgImmersive},
     {"lsg-immersive-client", no_argument, nullptr, kLsgImmersiveClient},
+    {"use-material-shell", no_argument, nullptr, kUseMaterialShell},
     {nullptr, 0, nullptr, 0},
 };
 
@@ -103,6 +105,9 @@ constexpr char kUsage[] = R"(Usage: flakewm [options] [command]
                            client hotkey ever fires, including ones added at
                            runtime. Implies --no-default-keybind. VT switching
                            still works.
+      --use-material-shell
+                           Use the Material Shell switchers, window overview,
+                           and server-side window decorations.
       --lsg-immersive-client
                            Nested on a Wayland host (gxde-lsg's immersive
                            session): ask the host through dde_shell to drop the
@@ -530,6 +535,9 @@ int Run(int argc, char* argv[]) {
         break;
       case kGxdeLsgImmersive:
         compositor.options.lsg_immersive = true;
+        break;
+      case kUseMaterialShell:
+        compositor.options.use_material_shell = true;
         break;
       case kLsgImmersiveClient:
         compositor.options.lsg_immersive_client = true;

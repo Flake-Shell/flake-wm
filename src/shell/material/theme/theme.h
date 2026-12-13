@@ -1,0 +1,24 @@
+// SPDX-FileCopyrightText: 2026 GXDE OS Team
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#ifndef SRC_SHELL_MATERIAL_THEME_THEME_H_
+#define SRC_SHELL_MATERIAL_THEME_THEME_H_
+
+#include "src/shell/material/palette/palette.h"
+
+struct server;
+struct wl_listener;
+
+/// Initializes theme preferences and calls redraw when the palette changes.
+void material_theme_init(struct server *server, void (*redraw)(void));
+
+/// Returns the current Material 3 palette.
+const struct material_palette *material_theme_palette(void);
+
+/// Registers a listener for effective theme changes.
+bool material_theme_add_update_listener(struct wl_listener *listener);
+
+/// Converts ARGB to straight-alpha RGBA for the compositor.
+void material_color_rgba(uint32_t argb, float rgba[static 4]);
+
+#endif  // SRC_SHELL_MATERIAL_THEME_THEME_H_

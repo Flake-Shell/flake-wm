@@ -21,6 +21,12 @@ void widget_set_layout(struct widget *widget, bool right_to_left);
 /* explicit left padding for the text, 0 means use the automatic one (4 * ly) */
 void widget_set_text_padding_left(struct widget *widget, int padding);
 
+/** Sets a checkmark size and its inset from the leading edge. Zero uses the default. */
+void widget_set_checkmark(struct widget *widget, int size, int inset);
+
+/** Sets static SVG masks for the leading symbol and trailing checkmark. */
+void widget_set_symbols(struct widget *widget, const char *symbol, const char *checkmark);
+
 void widget_set_text(struct widget *widget, const char *text, int align, uint32_t attr);
 
 void widget_set_shortcut(struct widget *widget, const char *text);

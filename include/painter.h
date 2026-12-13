@@ -81,6 +81,10 @@ struct draw_info {
     bool layout_is_right_to_left;
     /* explicit left padding for the text, fallback to the auto one (4 * ly) if 0 */
     int text_padding_left;
+    int checkmark_size, checkmark_inset;
+    const char *symbol_svg, *checkmark_svg;
+    int symbol_size, symbol_inset;
+    const float *symbol_rgba;
 
     /* svg data */
     const char *svg, *hover_svg;

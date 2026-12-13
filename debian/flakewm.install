@@ -2,6 +2,7 @@ usr/bin/flakewm
 usr/bin/flakectl
 usr/share/locale/
 usr/share/flakewm/multitask/
+usr/share/flakewm/material/
 usr/lib/udev/rules.d/
 etc/flakewm/
 usr/share/glib-2.0/schemas/

@@ -16,7 +16,7 @@
 // This is NOT a vendored file, but a shim to allow Deepin KWin's multitask to
 // run on flakewm.
 
-#include "src/shell/gxde/multitasking/multitask_view/multitask_view.h"
+#include "src/shell/shell_ui.h"
 
 #include <cairo.h>
 #include <drm_fourcc.h>
@@ -1661,12 +1661,7 @@ bool ToggleMultitaskView() {
 }  // namespace shell
 }  // namespace flakewm
 
-// NOLINTNEXTLINE(readability-identifier-naming): the C name
-bool multitask_view_create(view_manager* view_manager) {
-  return flakewm::shell::CreateMultitaskView(view_manager);
-}
-
-// NOLINTNEXTLINE(readability-identifier-naming): the C name
-bool multitask_view_toggle(void) {
-  return flakewm::shell::ToggleMultitaskView();
-}
+const multitask_view_impl gxde_multitask_view = {
+    .create = flakewm::shell::CreateMultitaskView,
+    .toggle = flakewm::shell::ToggleMultitaskView,
+};

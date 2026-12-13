@@ -446,6 +446,17 @@ bool dbus_call_method_str(const char *service, const char *path, const char *int
     return true;
 }
 
+bool dbus_call_method_str2(const char *service, const char *path, const char *interface,
+                           const char *method, const char *arg1, const char *arg2,
+                           sd_bus_message_handler_t callback, void *data)
+{
+    if (!context || !context->user) {
+        return false;
+    }
+    return sd_bus_call_method_async(context->user, NULL, service, path, interface, method, callback,
+                                    data, "ss", arg1, arg2) >= 0;
+}
+
 bool dbus_call_method_str3(const char *service, const char *path, const char *interface,
         const char *method, const char *arg1, const char *arg2,
         const char *arg3) {

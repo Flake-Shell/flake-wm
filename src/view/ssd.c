@@ -18,7 +18,8 @@
 #include "scene/decoration.h"
 #include "theme.h"
 #include "view/action.h"
-#include "view_p.h"
+#include "src/shell/shell_ui.h"
+#include "src/view/view_p.h"
 #include "widget/scaled_buffer.h"
 #include "widget/widget.h"
 
@@ -1225,8 +1226,8 @@ static void ssd_refresh_frame(struct ssd *ssd)
  * @param radius    -1 keeps the theme default, 0 disables the shadow, >0 is custom
  * @param color     normalised RGBA, only used when radius > 0
  */
-void ssd_set_shadow_override(struct kywc_view *kywc_view, bool enabled, int radius, int offset_x,
-                             int offset_y, const float color[static 4])
+static void set_shadow_override(struct kywc_view *kywc_view, bool enabled, int radius, int offset_x,
+                                int offset_y, const float color[static 4])
 {
     struct ssd *ssd = ssd_from_kywc_view(kywc_view);
     if (!ssd) {
@@ -1253,8 +1254,8 @@ void ssd_set_shadow_override(struct kywc_view *kywc_view, bool enabled, int radi
  * @param width     -1 keeps the theme default, 0 disables the border, >0 is custom
  * @param color     normalised RGBA, only used when width > 0
  */
-void ssd_set_border_override(struct kywc_view *kywc_view, bool enabled, int width,
-                             const float color[static 4])
+static void set_border_override(struct kywc_view *kywc_view, bool enabled, int width,
+                                const float color[static 4])
 {
     struct ssd *ssd = ssd_from_kywc_view(kywc_view);
     if (!ssd) {
@@ -1270,7 +1271,7 @@ void ssd_set_border_override(struct kywc_view *kywc_view, bool enabled, int widt
     ssd_refresh_frame(ssd);
 }
 
-bool server_decoration_manager_create(struct view_manager *view_manager)
+static bool create_ssd_manager(struct view_manager *view_manager)
 {
     manager = calloc(1, sizeof(struct ssd_manager));
     if (!manager) {
@@ -1287,3 +1288,9 @@ bool server_decoration_manager_create(struct view_manager *view_manager)
 
     return true;
 }
+
+const struct server_decoration_impl gxde_server_decoration = {
+    .create = create_ssd_manager,
+    .set_shadow_override = set_shadow_override,
+    .set_border_override = set_border_override,
+};

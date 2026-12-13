@@ -15,6 +15,17 @@ enum item_type {
     ITEM_TYPE_FLIP_DOWN,
 };
 
+/** Optional colors and layout for a menu. The font name must outlive the menu. */
+struct menu_style {
+    const char *font;
+    struct wl_event_loop *ripple_loop;
+    int font_size, min_width, item_height, item_padding, vertical_padding;
+    int checkmark_size;
+    const char *checkmark_svg;
+    int corner_radius, shadow_radius, shadow_offset_y;
+    float background[4], foreground[4], disabled[4], hover[4], divider[4], shadow[4];
+};
+
 struct menu_item {
     struct ky_scene_tree *tree;
     struct wl_listener destroy; // tree node destroy
@@ -26,6 +37,7 @@ struct menu_item {
 
     char *text;
     char *shortcut;
+    const char *symbol_svg;
     bool first, last, checked, separator;
     bool enabled, redraw, activated, shown;
 
@@ -65,11 +77,14 @@ struct menu {
 
     int width, height, item_height;
     bool enabled, redraw, fade_enabled, exceed_output;
+    bool styled;
+    struct menu_style style;
 
     void *data;
 
     // only used when root menu
     struct menu *current; // current menu in operation
+    struct menu_ripple *ripple;
 
     struct seat *seat;
     struct seat_pointer_grab pointer_grab;
@@ -86,6 +101,9 @@ void menu_destroy(struct menu *menu);
 
 void menu_set_fade_enabled(struct menu *menu, bool enabled);
 
+/** Applies a style and repaints the menu. */
+void menu_set_style(struct menu *menu, const struct menu_style *style);
+
 void menu_item_add_shortcut(struct menu_item *item, const char *text);
 
 struct menu_item *menu_add_item(struct menu *menu, const char *text, uint32_t key,
@@ -95,6 +113,9 @@ struct menu_item *menu_add_item(struct menu *menu, const char *text, uint32_t ke
 void menu_item_set_enabled(struct menu_item *item, bool enabled);
 
 void menu_item_set_checked(struct menu_item *item, bool checked);
+
+/** Assigns a static SVG mask to a styled menu item. */
+void menu_item_set_symbol(struct menu_item *item, const char *symbol);
 
 void menu_item_set_separator(struct menu_item *item, bool separator);
 

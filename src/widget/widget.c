@@ -49,6 +49,12 @@ static struct wlr_buffer *widget_paint_buffer(struct widget *widget, float scale
         .text_attr = widget->text_attr,
         .layout_is_right_to_left = widget->layout_is_right_to_left,
         .text_padding_left = widget->text_padding_left,
+        .checkmark_size = widget->checkmark_size,
+        .checkmark_inset = widget->checkmark_inset,
+        .symbol_svg = widget->symbol_svg,
+        .checkmark_svg = widget->checkmark_svg,
+        .symbol_size = widget->checkmark_size,
+        .symbol_inset = widget->checkmark_inset,
 
         .svg = widget->svg,
         .hover_svg = widget->hover_svg,
@@ -462,6 +468,26 @@ void widget_set_text_padding_left(struct widget *widget, int padding)
         return;
     }
     widget->text_padding_left = padding;
+    widget->pending_cause |= WIDGET_UPDATE_CAUSE_CONTENT;
+}
+
+void widget_set_checkmark(struct widget *widget, int size, int inset)
+{
+    if (widget->checkmark_size == size && widget->checkmark_inset == inset) {
+        return;
+    }
+    widget->checkmark_size = size;
+    widget->checkmark_inset = inset;
+    widget->pending_cause |= WIDGET_UPDATE_CAUSE_CONTENT;
+}
+
+void widget_set_symbols(struct widget *widget, const char *symbol, const char *checkmark)
+{
+    if (widget->symbol_svg == symbol && widget->checkmark_svg == checkmark) {
+        return;
+    }
+    widget->symbol_svg = symbol;
+    widget->checkmark_svg = checkmark;
     widget->pending_cause |= WIDGET_UPDATE_CAUSE_CONTENT;
 }
 

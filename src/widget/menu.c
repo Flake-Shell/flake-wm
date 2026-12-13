@@ -4,10 +4,13 @@
 
 #define _POSIX_C_SOURCE 200809L
 #include <assert.h>
+#include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include <linux/input-event-codes.h>
+#include <wlr/types/wlr_buffer.h>
 
 #include <kywc/log.h>
 
@@ -17,6 +20,7 @@
 #include "output.h"
 #include "painter.h"
 #include "theme.h"
+#include "util/time.h"
 #include "widget/menu.h"
 
 #define SUB_MENU_GAP (2)
@@ -31,7 +35,38 @@
 
 #define CLAMP(value, min, max) (((value) < (min)) ? (min) : ((value) > (max)) ? (max) : (value))
 
+enum {
+    MENU_RIPPLE_FRAME_MS = 16,
+    MENU_RIPPLE_EXPAND_MS = 200,
+    MENU_RIPPLE_MIN_FEEDBACK_MS = 110,
+};
+
+struct menu_ripple {
+    struct menu *root;
+    struct menu_item *item;
+    struct ky_scene_buffer *buffer;
+    struct wl_event_source *timer;
+    struct wl_listener item_destroy;
+    uint32_t started;
+    int x, y, extent;
+    bool activate;
+};
+
 static void menu_update_shown_item(struct menu *menu, int offset);
+
+static void menu_cancel_ripple(struct menu *root)
+{
+    struct menu_ripple *ripple = root->ripple;
+    if (!ripple) {
+        return;
+    }
+    root->ripple = NULL;
+    wl_list_remove(&ripple->item_destroy.link);
+    wl_event_source_remove(ripple->timer);
+    ky_scene_node_destroy(&ripple->buffer->node);
+    free(ripple);
+}
+
 
 /* DTK6 QMenu face: the compositor blur shows the wallpaper through, with a
    semi-transparent mask stacked on top — white at 25% in light, black at 25%
@@ -62,6 +97,22 @@ static void menu_popup_colors(struct theme *theme, float bg[static 4], float tex
     text_disabled[3] = 0x99 / 255.0;
 }
 
+static int menu_vertical_padding(const struct menu *menu)
+{
+    return menu->styled ? menu->style.vertical_padding : MENU_CONTENT_MARGIN;
+}
+
+static int menu_label_inset(const struct menu_style *style)
+{
+    if (!style) {
+        return MENU_ITEM_PADDING;
+    }
+    if (!style->checkmark_size) {
+        return style->item_padding;
+    }
+    return 2 * style->item_padding + style->checkmark_size;
+}
+
 static void menu_draw_item(struct menu_item *item, bool force)
 {
     if (!force && !item->redraw) {
@@ -70,6 +121,8 @@ static void menu_draw_item(struct menu_item *item, bool force)
     item->redraw = false;
 
     struct theme *theme = theme_manager_get_theme();
+    struct menu *menu = item->menu;
+    const struct menu_style *style = menu->styled ? &menu->style : NULL;
     uint32_t text_attr = item->checked ? TEXT_ATTR_CHECKED : TEXT_ATTR_NONE;
     text_attr |= item->submenu ? TEXT_ATTR_SUBMENU : TEXT_ATTR_NONE;
     text_attr |= item->key ? TEXT_ATTR_ACCEL : TEXT_ATTR_NONE;
@@ -81,33 +134,52 @@ static void menu_draw_item(struct menu_item *item, bool force)
         widget_set_text_padding_left(item->content, 0);
     } else {
         widget_set_text(item->content, item->text,
-                        theme->text_is_right_align ? TEXT_ALIGN_RIGHT : TEXT_ALIGN_LEFT, text_attr);
+                        (style ? theme->layout_is_right_to_left : theme->text_is_right_align)
+                            ? TEXT_ALIGN_RIGHT : TEXT_ALIGN_LEFT, text_attr);
         widget_set_size(item->content, item->menu->width, item->menu->item_height);
         /* item-internal left/right padding */
-        widget_set_text_padding_left(item->content, MENU_ITEM_PADDING);
-        /* DTK6 highlight: hardcoded accent color with white text, 4px radius */
-        widget_set_hovered_color(item->content,
-                                 theme->type == THEME_TYPE_DARK
-                                     ? (float[4]){ 0x02 / 255.0, 0x4c / 255.0, 0xca / 255.0, 1.0 }
-                                     : (float[4]){ 0x00 / 255.0, 0x81 / 255.0, 0xff / 255.0, 1.0 },
-                                 4);
-        /* the highlight is inset by the menu horizontal padding */
-        widget_set_hovered_inset(item->content, MENU_CONTENT_MARGIN_H);
-        widget_set_hovered_font_color(item->content,
-                                      theme->type == THEME_TYPE_DARK
-                                          ? (float[4]){ 0xf1 / 255.0, 0xf6 / 255.0,
-                                                        0xff / 255.0, 1.0 }
-                                          : (float[4]){ 1, 1, 1, 1 });
+        widget_set_text_padding_left(item->content, menu_label_inset(style));
+        if (style && style->checkmark_size) {
+            widget_set_checkmark(item->content, style->checkmark_size, style->item_padding);
+            widget_set_symbols(item->content, item->symbol_svg, style->checkmark_svg);
+        }
+        if (!style) {
+            /* DTK6 highlight: hardcoded accent color with white text, 4px radius */
+            widget_set_hovered_color(item->content,
+                                     theme->type == THEME_TYPE_DARK
+                                         ? (float[4]){ 0x02 / 255.0, 0x4c / 255.0, 0xca / 255.0, 1.0 }
+                                         : (float[4]){ 0x00 / 255.0, 0x81 / 255.0, 0xff / 255.0, 1.0 },
+                                     4);
+            /* the highlight is inset by the menu horizontal padding */
+            widget_set_hovered_inset(item->content, MENU_CONTENT_MARGIN_H);
+            widget_set_hovered_font_color(item->content,
+                                          theme->type == THEME_TYPE_DARK
+                                              ? (float[4]){ 0xf1 / 255.0, 0xf6 / 255.0,
+                                                            0xff / 255.0, 1.0 }
+                                              : (float[4]){ 1, 1, 1, 1 });
+        }
     }
     widget_set_shortcut(item->content, item->shortcut);
-    widget_set_font(item->content, theme->font_name, theme->font_size);
+    widget_set_font(item->content, style ? style->font : theme->font_name,
+                    style ? style->font_size : theme->font_size);
     widget_set_layout(item->content, theme->layout_is_right_to_left);
+
+    uint32_t border_mask = item->separator ? BORDER_MASK_TOP : BORDER_MASK_NONE;
+    if (style) {
+        widget_set_hovered_color(item->content, style->hover, 0);
+        widget_set_hovered_inset(item->content, 0);
+        widget_set_hovered_font_color(item->content,
+                                      item->activated ? style->foreground : style->disabled);
+        widget_set_front_color(item->content, item->activated ? style->foreground : style->disabled);
+        widget_set_border(item->content, style->divider, border_mask, 1);
+        widget_update(item->content, true);
+        return;
+    }
 
     float bg[4], front_color[4], disabled_color[4];
     menu_popup_colors(theme, bg, front_color, disabled_color);
     widget_set_front_color(item->content, item->activated ? front_color : disabled_color);
     /* DTK6 separator: 1px line, black at 10% in light, white at 12% in dark */
-    uint32_t border_mask = item->separator ? BORDER_MASK_TOP : BORDER_MASK_NONE;
     float separator_color[4] = {
         theme->type == THEME_TYPE_DARK ? 1.0 : 0.0,
         theme->type == THEME_TYPE_DARK ? 1.0 : 0.0,
@@ -203,7 +275,8 @@ static void menu_adjust_exceed_output(struct menu *menu)
     }
 
     struct theme *theme = theme_manager_get_theme();
-    int usable_height = output->geometry.height - 2 * theme->border_width;
+    int border = menu->styled ? 0 : theme->border_width;
+    int usable_height = output->geometry.height - 2 * border;
     menu->clip_item_height = (usable_height - 2 * MENU_FLIP_HEIGHT) % menu->item_height;
     menu->shown_item = (usable_height - 2 * MENU_FLIP_HEIGHT) / menu->item_height + 1;
     if (menu->shown_item > menu->item_count) {
@@ -225,6 +298,9 @@ static void menu_render_items(struct menu *menu, bool force)
     menu->redraw = false;
 
     struct theme *theme = theme_manager_get_theme();
+    const struct menu_style *style = menu->styled ? &menu->style : NULL;
+    const char *font = style ? style->font : theme->font_name;
+    int font_size = style ? style->font_size : theme->font_size;
     int max_width = 0, max_height = 0, max_shortcut_width = 0;
     int width = 0, height = 0, shortcut_width = 0, shortcut_height = 0;
     int item_count = 0;
@@ -234,7 +310,7 @@ static void menu_render_items(struct menu *menu, bool force)
         if (item->item_type != ITEM_TYPE_NORMAL) {
             continue;
         }
-        painter_get_text_size(item->text, theme->font_name, theme->font_size, &width, &height);
+        painter_get_text_size(item->text, font, font_size, &width, &height);
         if (width > max_width) {
             max_width = width;
         }
@@ -249,7 +325,7 @@ static void menu_render_items(struct menu *menu, bool force)
         if (!item->shortcut) {
             continue;
         }
-        painter_get_text_size(item->shortcut, theme->font_name, theme->font_size, &shortcut_width,
+        painter_get_text_size(item->shortcut, font, font_size, &shortcut_width,
                               &shortcut_height);
         if (shortcut_width > max_shortcut_width) {
             max_shortcut_width = shortcut_width;
@@ -264,8 +340,13 @@ static void menu_render_items(struct menu *menu, bool force)
 
     /* DTK6 DStyle QMenu::item geometry: font height + 8px per item, with the
        item-internal left/right padding on both sides */
-    width = max_width + max_shortcut_width + 2 * MENU_ITEM_PADDING;
-    height = max_height + 8;
+    int padding = style ? style->item_padding : MENU_ITEM_PADDING;
+    int trailing = style && style->checkmark_svg ? menu_label_inset(style) : padding;
+    width = max_width + max_shortcut_width + menu_label_inset(style) + trailing;
+    if (style && width < style->min_width) {
+        width = style->min_width;
+    }
+    height = style ? style->item_height : max_height + 8;
 
     if (width != menu->width) {
         menu->width = width;
@@ -276,7 +357,7 @@ static void menu_render_items(struct menu *menu, bool force)
         force = true;
     }
 
-    menu->height = menu->item_height * item_count + 2 * MENU_CONTENT_MARGIN;
+    menu->height = menu->item_height * item_count + 2 * menu_vertical_padding(menu);
     menu->item_count = item_count;
 
     /* update all enable item */
@@ -295,6 +376,9 @@ static void menu_set_enabled(struct menu *menu, bool enabled)
     }
 
     struct menu_item *item = NULL;
+    if (!enabled && menu->root->ripple && menu->root->ripple->item->menu == menu) {
+        menu_cancel_ripple(menu->root);
+    }
     menu->current = NULL;
     menu->hovered = NULL;
     menu->enabled = enabled;
@@ -337,7 +421,7 @@ static void menu_set_enabled(struct menu *menu, bool enabled)
         if (item->shown) {
             /* leave the top/bottom margins free, the flip arrows take that
                space when the menu exceeds the output */
-            int margin = menu->exceed_output ? 0 : MENU_CONTENT_MARGIN;
+            int margin = menu->exceed_output ? 0 : menu_vertical_padding(menu);
             ky_scene_node_set_position(&item->tree->node, 0, margin + index * menu->item_height);
         }
         ky_scene_node_set_enabled(&item->tree->node, item->shown);
@@ -381,8 +465,8 @@ static void menu_set_position(struct menu *menu, int x, int y)
     int max_y = geo->y + geo->height;
 
     struct theme *theme = theme_manager_get_theme();
-    int offset = theme->border_width;
-    int extend = theme->border_width * 2;
+    int offset = menu->styled ? 0 : theme->border_width;
+    int extend = 2 * offset;
 
     /* use (x, y) when root-menu */
     int lx = x, ly = y;
@@ -440,6 +524,153 @@ static bool menu_item_action(struct menu_item *item)
         return item->action(item, item->key, item->data);
     }
     return false;
+}
+
+static void menu_activate_item(struct menu_item *item)
+{
+    struct menu *root = item->menu->root;
+    if (menu_item_action(item)) {
+        menu_hide_root(root);
+    }
+}
+
+static void menu_draw_ripple(struct menu_ripple *ripple, uint32_t elapsed)
+{
+    double remaining = 1.0 - fmin(elapsed / (double)MENU_RIPPLE_EXPAND_MS, 1.0);
+    int radius = ceil(4 + (ripple->extent - 4) * (1.0 - remaining * remaining * remaining));
+    struct ky_scene_node *content = ky_scene_node_from_widget(ripple->item->content);
+    struct menu *menu = ripple->item->menu;
+    int x = ripple->x - radius, y = ripple->y - radius;
+
+    // A clipped or scrolled row must also clip its press feedback.
+    pixman_region32_t clip;
+    pixman_region32_init_rect(&clip, -x, -y, menu->width, menu->item_height);
+    if (pixman_region32_not_empty(&content->clip_region)) {
+        pixman_region32_translate(&clip, x, y);
+        pixman_region32_intersect(&clip, &clip, &content->clip_region);
+        pixman_region32_translate(&clip, -x, -y);
+    }
+    // An empty clip means unrestricted drawing to the scene.
+    ky_scene_node_set_enabled(&ripple->buffer->node, pixman_region32_not_empty(&clip));
+    ky_scene_node_set_clip_region(&ripple->buffer->node, &clip);
+    pixman_region32_fini(&clip);
+
+    ky_scene_node_set_position(&ripple->buffer->node, x, y);
+    ky_scene_buffer_set_dest_size(ripple->buffer, 2 * radius, 2 * radius);
+}
+
+static int menu_ripple_tick(void *data)
+{
+    struct menu_ripple *ripple = data;
+    uint32_t elapsed = current_time_msec() - ripple->started;
+    if (ripple->activate && elapsed >= MENU_RIPPLE_MIN_FEEDBACK_MS) {
+        struct menu_item *item = ripple->item;
+        menu_cancel_ripple(ripple->root);
+        if (item->enabled && item->activated && item->shown) {
+            menu_activate_item(item);
+        }
+        return 0;
+    }
+
+    menu_draw_ripple(ripple, elapsed);
+    if (elapsed < MENU_RIPPLE_EXPAND_MS) {
+        wl_event_source_timer_update(ripple->timer, MENU_RIPPLE_FRAME_MS);
+    }
+    return 0;
+}
+
+static void menu_ripple_item_destroy(struct wl_listener *listener, void *data)
+{
+    struct menu_ripple *ripple = wl_container_of(listener, ripple, item_destroy);
+    menu_cancel_ripple(ripple->root);
+}
+
+static bool menu_start_ripple(struct menu_item *item, struct seat *seat)
+{
+    struct menu *menu = item->menu;
+    if (!menu->styled || !menu->style.ripple_loop || menu->width <= 0 || menu->item_height <= 0) {
+        return false;
+    }
+    struct menu *root = menu->root;
+    menu_cancel_ripple(root);
+
+    struct menu_ripple *ripple = calloc(1, sizeof(*ripple));
+    if (!ripple) {
+        return false;
+    }
+    ripple->root = root;
+    ripple->item = item;
+    ripple->timer = wl_event_loop_add_timer(menu->style.ripple_loop, menu_ripple_tick, ripple);
+    if (!ripple->timer) {
+        free(ripple);
+        return false;
+    }
+
+    // Rasterize the circle once and resize it as it expands.
+    const float *fg = menu->style.foreground;
+    char svg[256];
+    snprintf(svg, sizeof(svg),
+             "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'>"
+             "<circle cx='32' cy='32' r='32' fill='#%02x%02x%02x' opacity='0.10'/></svg>",
+             (unsigned)lroundf(fg[0] * 255), (unsigned)lroundf(fg[1] * 255),
+             (unsigned)lroundf(fg[2] * 255));
+    struct draw_info draw = { .width = 64, .height = 64,
+                              .scale = widget_get_scale(item->content), .svg = svg };
+    struct wlr_buffer *buffer = painter_draw_buffer(&draw);
+    if (!buffer) {
+        wl_event_source_remove(ripple->timer);
+        free(ripple);
+        return false;
+    }
+    ripple->buffer = ky_scene_buffer_create(item->tree, buffer);
+    wlr_buffer_drop(buffer);
+    if (!ripple->buffer) {
+        wl_event_source_remove(ripple->timer);
+        free(ripple);
+        return false;
+    }
+
+    ripple->x = menu->width / 2;
+    ripple->y = menu->item_height / 2;
+    if (seat && seat->cursor) {
+        int lx, ly;
+        if (ky_scene_node_coords(&item->tree->node, &lx, &ly)) {
+            ripple->x = CLAMP(seat->cursor->lx - lx, 0, menu->width);
+            ripple->y = CLAMP(seat->cursor->ly - ly, 0, menu->item_height);
+        }
+    }
+    ripple->extent = ceil(hypot(fmax(ripple->x, menu->width - ripple->x),
+                                fmax(ripple->y, menu->item_height - ripple->y)));
+    ripple->started = current_time_msec();
+    root->ripple = ripple;
+    ripple->item_destroy.notify = menu_ripple_item_destroy;
+    wl_signal_add(&item->tree->node.events.destroy, &ripple->item_destroy);
+    ky_scene_node_set_input_bypassed(&ripple->buffer->node, true);
+    ky_scene_node_lower_to_bottom(&ripple->buffer->node);
+    menu_draw_ripple(ripple, 0);
+    wl_event_source_timer_update(ripple->timer, MENU_RIPPLE_FRAME_MS);
+    return true;
+}
+
+static bool menu_finish_ripple(struct menu_item *item, struct seat *seat)
+{
+    struct menu *root = item->menu->root;
+    if (root->ripple && root->ripple->activate) {
+        return true;
+    }
+    if ((!root->ripple || root->ripple->item != item) && !menu_start_ripple(item, seat)) {
+        return false;
+    }
+
+    struct menu_ripple *ripple = root->ripple;
+    uint32_t elapsed = current_time_msec() - ripple->started;
+    if (elapsed >= MENU_RIPPLE_MIN_FEEDBACK_MS) {
+        menu_cancel_ripple(root);
+        return false;
+    }
+
+    ripple->activate = true;
+    return true;
 }
 
 static void menu_shown_by_current_item(struct menu_item *item)
@@ -626,6 +857,10 @@ static bool menu_item_hover(struct seat *seat, struct ky_scene_node *node, doubl
 static void menu_item_leave(struct seat *seat, struct ky_scene_node *node, bool last, void *data)
 {
     struct menu_item *item = data;
+    struct menu *root = item->menu->root;
+    if (root->ripple && root->ripple->item == item && !root->ripple->activate) {
+        menu_cancel_ripple(root);
+    }
     /* don't if submenu is enabled */
     if (!item->action || (item->submenu && item->submenu->enabled)) {
         return;
@@ -646,17 +881,18 @@ static void menu_item_click(struct seat *seat, struct ky_scene_node *node, uint3
                             bool pressed, uint32_t time, enum click_state state, void *data)
 {
     struct menu_item *item = data;
-    /* do actions when released */
-    if (!item->activated || !LEFT_BUTTON_RELEASED(button, pressed)) {
+    if (!item->activated || button != BTN_LEFT || item->item_type != ITEM_TYPE_NORMAL) {
         return;
     }
 
-    if (item->item_type == ITEM_TYPE_FLIP_UP || item->item_type == ITEM_TYPE_FLIP_DOWN) {
+    struct menu *root = item->menu->root;
+    if (root->ripple && root->ripple->activate) {
         return;
     }
-
-    if (menu_item_action(item)) {
-        menu_hide_root(item->menu->root);
+    if (pressed) {
+        menu_start_ripple(item, seat);
+    } else if (!menu_finish_ripple(item, seat)) {
+        menu_activate_item(item);
     }
 }
 
@@ -746,6 +982,9 @@ static bool keyboard_grab_key(struct seat_keyboard_grab *keyboard_grab, struct k
         break;
     case KEY_ENTER:
         if (menu->hovered) {
+            if (menu->hovered->action && menu_finish_ripple(menu->hovered, NULL)) {
+                break;
+            }
             if (menu_item_action(menu->hovered)) {
                 menu_hide_root(root);
                 break;
@@ -878,6 +1117,16 @@ void menu_item_set_checked(struct menu_item *item, bool checked)
         return;
     }
     item->checked = checked;
+    item->redraw = true;
+    item->menu->redraw = true;
+}
+
+void menu_item_set_symbol(struct menu_item *item, const char *symbol)
+{
+    if (!item || item->symbol_svg == symbol) {
+        return;
+    }
+    item->symbol_svg = symbol;
     item->redraw = true;
     item->menu->redraw = true;
 }
@@ -1019,6 +1268,7 @@ struct menu_item *menu_add_item(struct menu *menu, const char *text, uint32_t ke
 static void menu_handle_destroy(struct wl_listener *listener, void *data)
 {
     struct menu *menu = wl_container_of(listener, menu, destroy);
+    menu_cancel_ripple(menu);
     wl_list_remove(&menu->destroy.link);
     wl_list_remove(&menu->output_disable.link);
     wl_list_remove(&menu->theme_update.link);
@@ -1040,6 +1290,21 @@ static void menu_handle_output_disable(struct wl_listener *listener, void *data)
 
 static void menu_update_decoration(struct menu *menu)
 {
+    if (menu->styled) {
+        const struct menu_style *style = &menu->style;
+        int radius = style->corner_radius;
+        ky_scene_decoration_set_margin(menu->deco, 0, 0, style->shadow_radius, 0,
+                                       style->shadow_offset_y);
+        ky_scene_decoration_set_round_corner_radius(menu->deco,
+                                                     (int[4]){ radius, radius, radius, radius });
+        ky_scene_node_set_position(ky_scene_node_from_decoration(menu->deco), 0, 0);
+        ky_scene_decoration_set_surface_color(menu->deco, style->background);
+        ky_scene_decoration_set_margin_color(menu->deco, style->background, (float[4]){ 0 },
+                                            style->shadow);
+        ky_scene_decoration_set_surface_blurred(menu->deco, false);
+        return;
+    }
+
     struct theme *theme = theme_manager_get_theme();
 
     /* DTK6 DStyle QMenu chrome: TREELAND_XDG_POPUP_RADIUS (8px) outer corner
@@ -1149,6 +1414,18 @@ void menu_destroy(struct menu *menu)
 void menu_set_fade_enabled(struct menu *menu, bool enabled)
 {
     menu->fade_enabled = enabled;
+}
+
+void menu_set_style(struct menu *menu, const struct menu_style *style)
+{
+    menu->styled = true;
+    menu->style = *style;
+    menu_update_decoration(menu);
+    menu_render_items(menu, true);
+    if (menu->enabled && menu->exceed_output) {
+        menu_draw_item(menu->flip_up, true);
+        menu_draw_item(menu->flip_down, true);
+    }
 }
 
 void menu_show_root(struct menu *menu, struct seat *seat, int x, int y)

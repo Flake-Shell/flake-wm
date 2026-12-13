@@ -3,6 +3,11 @@
         "type": 0,
         "icon_theme_name": "hicolor"
     },
+    "material_shell": {
+        "primary": 6770852,
+        "variant": "tonal-spot",
+        "mode": "auto"
+    },
     "outputs": {},
     "layouts": {},
     "Inputs": {},

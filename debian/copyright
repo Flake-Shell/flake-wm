@@ -8,8 +8,14 @@ License: GPL-1.0-or-later
 Files: libs/material-color-utilities/*
 Copyright: 2021-2025, Google LLC
 License: Apache-2.0
-Comment: Material Color Utilities, distributed in the source package.
+Comment: Material Color Utilities, used by the Material Shell.
  Upstream revision eeaf82b8e11bf20f6d8da7c76336575b69e79e01.
+
+Files: res/icons/material_symbol_*.svg
+Copyright: Google LLC
+License: Apache-2.0
+Comment: Material Symbols Rounded from https://github.com/google/material-design-icons.
+ See res/README.md for the upstream symbol names.
 
 Files: tools/flakectl/hyprland/*
 Copyright: 2022-2026, vaxerski

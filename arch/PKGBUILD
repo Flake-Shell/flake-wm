@@ -7,7 +7,7 @@ pkgdesc='GXDE Wayland compositor'
 arch=('x86_64' 'aarch64')
 url="https://github.com/flake-wm/flake-wm"
 license=('GPL-1.0-or-later' 'GPL-2.0-or-later' 'GPL-3.0-or-later' 'LGPL-2.1-or-later' 'MIT' 'MIT-CMU'
-         'MulanPSL-2.0' 'BSD-3-Clause')
+         'MulanPSL-2.0' 'BSD-3-Clause' 'Apache-2.0')
 
 makedepends=('git' 'cmake' 'ninja' 'meson' 'pkgconf' 'gettext' 'glslang' 'hwdata' 'systemd' 'vulkan-headers'
              'wayland-protocols' 'qt6-base' 'qt6-declarative' 'qt6-5compat' 'cairo' 'glib2' 'json-c'

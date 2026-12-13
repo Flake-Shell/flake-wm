@@ -11,6 +11,9 @@
 #include "output.h"
 #include "view/action.h"
 #include "view/workspace.h"
+#include "src/shell/material/icons/icons.h"
+#include "src/shell/material/theme/theme.h"
+#include "src/shell/material/window_menu/window_menu.h"
 #include "view_p.h"
 #include "widget/menu.h"
 
@@ -40,8 +43,11 @@ struct window_menu {
 };
 
 struct window_menu_manager {
+    struct wl_event_loop *event_loop;
     struct ky_scene_tree *tree;
     struct wl_list menus;
+    bool use_material;
+    struct wl_listener material_theme_update;
     struct wl_listener output_configured;
     struct wl_listener server_destroy;
 };
@@ -112,6 +118,11 @@ static void window_menu_update(struct window_menu *window_menu)
 
     menu_item_update_text(window_menu->maximize,
                           kywc_view->maximized ? tr("Restore") : tr("Maximize"));
+    if (manager->use_material) {
+        menu_item_set_symbol(window_menu->maximize,
+                             material_symbol_svg(kywc_view->maximized ? MATERIAL_SYMBOL_RESTORE :
+                                                                         MATERIAL_SYMBOL_MAXIMIZE));
+    }
     menu_item_set_activated(window_menu->minimize, view_is_minimizable(view));
     menu_item_set_activated(window_menu->maximize, view_is_maximizable(view));
     menu_item_set_activated(window_menu->move, view_is_movable(view));
@@ -179,6 +190,9 @@ static struct window_menu *window_menu_create(struct seat *seat)
     /* create the root menu: flat action list, in GXDE KWin order */
     window_menu->root = menu_create(manager->tree, NULL);
     menu_set_fade_enabled(window_menu->root, true);
+    if (manager->use_material) {
+        material_style_window_menu(window_menu->root, manager->event_loop);
+    }
 
     window_menu->minimize =
         menu_add_item(window_menu->root, tr("Minimize"), 0, window_menu_action, window_menu);
@@ -198,6 +212,21 @@ static struct window_menu *window_menu_create(struct seat *seat)
                                             window_menu_action, window_menu);
     window_menu->close =
         menu_add_item(window_menu->root, tr("Close"), 0, window_menu_action, window_menu);
+
+    if (manager->use_material) {
+        menu_item_set_symbol(window_menu->minimize, material_symbol_svg(MATERIAL_SYMBOL_MINIMIZE));
+        menu_item_set_symbol(window_menu->move, material_symbol_svg(MATERIAL_SYMBOL_MOVE));
+        menu_item_set_symbol(window_menu->resize, material_symbol_svg(MATERIAL_SYMBOL_RESIZE));
+        menu_item_set_symbol(window_menu->keep_above,
+                             material_symbol_svg(MATERIAL_SYMBOL_ALWAYS_ON_TOP));
+        menu_item_set_symbol(window_menu->all_workspace,
+                             material_symbol_svg(MATERIAL_SYMBOL_ALWAYS_ON_VISIBLE_WORKSPACE));
+        menu_item_set_symbol(window_menu->move_left,
+                             material_symbol_svg(MATERIAL_SYMBOL_MOVE_WORKSPACE_LEFT));
+        menu_item_set_symbol(window_menu->move_right,
+                             material_symbol_svg(MATERIAL_SYMBOL_MOVE_WORKSPACE_RIGHT));
+        menu_item_set_symbol(window_menu->close, material_symbol_svg(MATERIAL_SYMBOL_CLOSE));
+    }
 
     return window_menu;
 }
@@ -253,10 +282,19 @@ static void handle_output_configured(struct wl_listener *listener, void *data)
     }
 }
 
+static void handle_material_theme_update(struct wl_listener *listener, void *data)
+{
+    struct window_menu *window_menu;
+    wl_list_for_each(window_menu, &manager->menus, link) {
+        material_style_window_menu(window_menu->root, manager->event_loop);
+    }
+}
+
 static void handle_server_destroy(struct wl_listener *listener, void *data)
 {
     wl_list_remove(&manager->server_destroy.link);
     wl_list_remove(&manager->output_configured.link);
+    wl_list_remove(&manager->material_theme_update.link);
 
     struct window_menu *menu, *tmp;
     wl_list_for_each_safe(menu, tmp, &manager->menus, link) {
@@ -282,6 +320,12 @@ bool window_menu_manager_create(struct view_manager *view_manager)
     server_add_destroy_listener(view_manager->server, &manager->server_destroy);
 
     wl_list_init(&manager->menus);
+    manager->event_loop = view_manager->server->event_loop;
+    wl_list_init(&manager->material_theme_update.link);
+    if (view_manager->server->options.use_material_shell) {
+        manager->material_theme_update.notify = handle_material_theme_update;
+        manager->use_material = material_theme_add_update_listener(&manager->material_theme_update);
+    }
     manager->tree = ky_scene_tree_create(view_manager->layers[LAYER_POPUP].tree);
 
     manager->output_configured.notify = handle_output_configured;

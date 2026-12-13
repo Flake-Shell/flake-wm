@@ -119,8 +119,7 @@ static bool draw_text(cairo_surface_t *surface, cairo_t *cairo, struct draw_info
         g_object_unref(layout);
     }
 
-    if (info->text_attr & TEXT_ATTR_CHECKED) {
-        /* DTK check icon at the start of the left padding zone */
+    if ((info->text_attr & TEXT_ATTR_CHECKED) && !info->checkmark_svg) {
         double x = info->layout_is_right_to_left ? (box->width - ly - 14) : (box->x + ly);
         draw_check(cairo, x, box->y + ly);
     }
@@ -144,12 +143,21 @@ static bool draw_text(cairo_surface_t *surface, cairo_t *cairo, struct draw_info
     int left = box->width - lx;
     left -= (info->text_attr & TEXT_ATTR_SUBMENU) ? width * 2 : 0;
 
+    int trailing = info->checkmark_svg ? lx : info->checkmark_inset;
     if (info->layout_is_right_to_left) {
         left -= shortcut_width;
-        cairo_move_to(cairo, box->width - left, box->y + ly);
-        pango_layout_set_width(layout, (left - lx) * PANGO_SCALE);
+        if (info->checkmark_size > 0) {
+            cairo_move_to(cairo, box->x + trailing + shortcut_width, box->y + ly);
+            pango_layout_set_width(layout, (left - trailing) * PANGO_SCALE);
+        } else {
+            cairo_move_to(cairo, box->width - left, box->y + ly);
+            pango_layout_set_width(layout, (left - lx) * PANGO_SCALE);
+        }
     } else {
         cairo_move_to(cairo, box->x + lx, box->y + ly);
+        if (info->checkmark_size > 0) {
+            left -= trailing + shortcut_width;
+        }
         pango_layout_set_width(layout, left * PANGO_SCALE);
     }
 
@@ -352,6 +360,7 @@ static bool draw_svg(cairo_t *cairo, const char *data, struct kywc_fbox *box)
         if (err && err->message) {
             kywc_log(KYWC_ERROR, "%s: %s", data, err->message);
         }
+        g_clear_error(&err);
         return false;
     }
 
@@ -365,7 +374,54 @@ static bool draw_svg(cairo_t *cairo, const char *data, struct kywc_fbox *box)
     if (!ok && err && err->message) {
         kywc_log(KYWC_ERROR, "%s", err->message);
     }
+    g_clear_error(&err);
     return ok;
+}
+
+/** Applies a theme color to the SVG alpha mask without changing the asset. */
+static void draw_tinted_svg(cairo_t *cairo, const char *svg, struct kywc_fbox *box,
+                            const float rgba[static 4])
+{
+    cairo_save(cairo);
+    cairo_rectangle(cairo, box->x, box->y, box->width, box->height);
+    cairo_clip(cairo);
+    cairo_push_group(cairo);
+    cairo_set_operator(cairo, CAIRO_OPERATOR_OVER);
+    bool rendered = draw_svg(cairo, svg, box);
+    cairo_pattern_t *mask = cairo_pop_group(cairo);
+    if (rendered) {
+        cairo_set_operator(cairo, CAIRO_OPERATOR_OVER);
+        cairo_set_source_rgba(cairo, rgba[0], rgba[1], rgba[2], rgba[3]);
+        cairo_mask(cairo, mask);
+    }
+    cairo_pattern_destroy(mask);
+    cairo_restore(cairo);
+}
+
+static void draw_symbols(cairo_t *cairo, const struct draw_info *info,
+                          const struct kywc_fbox *box, const float *font_color)
+{
+    const float *color = info->symbol_rgba ? info->symbol_rgba : font_color;
+    if (!color || info->symbol_size <= 0) {
+        return;
+    }
+
+    int size = info->symbol_size;
+    double y = box->y + (box->height - size) / 2.0;
+    if (info->symbol_svg) {
+        int inset = info->symbol_inset;
+        double x = inset < 0 ? (box->width - size) / 2.0 :
+                   info->layout_is_right_to_left ? box->width - inset - size : inset;
+        struct kywc_fbox slot = { box->x + x, y, size, size };
+        draw_tinted_svg(cairo, info->symbol_svg, &slot, color);
+    }
+
+    if (info->checkmark_svg && (info->text_attr & TEXT_ATTR_CHECKED)) {
+        int inset = info->checkmark_inset;
+        double x = info->layout_is_right_to_left ? inset : box->width - inset - size;
+        struct kywc_fbox slot = { box->x + x, y, size, size };
+        draw_tinted_svg(cairo, info->checkmark_svg, &slot, color);
+    }
 }
 
 bool render_buffer(struct painter_buffer *buffer, struct draw_info *info)
@@ -377,6 +433,7 @@ bool render_buffer(struct painter_buffer *buffer, struct draw_info *info)
     cairo_surface_t *surface = cairo_image_surface_create_for_data(
         buffer->data, CAIRO_FORMAT_ARGB32, buffer->base.width, buffer->base.height, buffer->stride);
     if (cairo_surface_status(surface) != CAIRO_STATUS_SUCCESS) {
+        cairo_surface_destroy(surface);
         return false;
     }
 
@@ -406,16 +463,16 @@ bool render_buffer(struct painter_buffer *buffer, struct draw_info *info)
         draw_color(surface, cairo, info, &whole, false);
     }
 
-    /* text */
-    if (info->text && *info->text) {
-        if (info->hover_rgba) {
-            const float *hover_font_rgba = info->hover_font_rgba ? info->hover_font_rgba
-                : info->font_rgba;
-            draw_text(surface, cairo, info, &upper, info->font_rgba);
-            draw_text(surface, cairo, info, &lower, hover_font_rgba);
-        } else {
-            draw_text(surface, cairo, info, &whole, info->font_rgba);
-        }
+    /* Symbols and text share the normal or hovered foreground color. */
+    if (info->hover_rgba) {
+        const float *hover_color = info->hover_font_rgba ? info->hover_font_rgba : info->font_rgba;
+        draw_symbols(cairo, info, &upper, info->font_rgba);
+        draw_symbols(cairo, info, &lower, hover_color);
+        draw_text(surface, cairo, info, &upper, info->font_rgba);
+        draw_text(surface, cairo, info, &lower, hover_color);
+    } else {
+        draw_symbols(cairo, info, &whole, info->font_rgba);
+        draw_text(surface, cairo, info, &whole, info->font_rgba);
     }
 
     cairo_surface_flush(surface);

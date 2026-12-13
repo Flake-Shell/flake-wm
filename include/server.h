@@ -23,6 +23,8 @@ struct server {
         bool binding_session;
         /* --no-default-keybind: register no key bindings at startup */
         bool no_default_keybind;
+        /** Select the Material Shell interfaces at startup. */
+        bool use_material_shell;
         /* --emergency-term-keybind: Win+q opens a terminal */
         bool emergency_term_keybind;
         /* --hypr-unix-socket-sim-enable: Hyprland-compatible IPC sockets */

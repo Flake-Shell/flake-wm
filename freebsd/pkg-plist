@@ -12,6 +12,14 @@ libdata/pkgconfig/flakewm-client.pc
 %%DATADIR%%/multitask/buttons/multiview_top.svg
 %%DATADIR%%/multitask/buttons/multiview_top_active.svg
 %%DATADIR%%/multitask/buttons/workspace_delete.png
+%%DATADIR%%/material/LICENSE.material-color-utilities
+%%DATADIR%%/material/LICENSE.material-symbols
+%%DATADIR%%/material/workspace_switcher/buttons/add-light.png
+%%DATADIR%%/material/workspace_switcher/buttons/add-light.svg
+%%DATADIR%%/material/workspace_switcher/buttons/multiview_delete.svg
+%%DATADIR%%/material/workspace_switcher/buttons/multiview_top.svg
+%%DATADIR%%/material/workspace_switcher/buttons/multiview_top_active.svg
+%%DATADIR%%/material/workspace_switcher/buttons/workspace_delete.png
 %%NLS%%share/locale/ar/LC_MESSAGES/flakewm.mo
 %%NLS%%share/locale/bo_CN/LC_MESSAGES/flakewm.mo
 %%NLS%%share/locale/de_DE/LC_MESSAGES/flakewm.mo

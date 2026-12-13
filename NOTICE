@@ -23,6 +23,17 @@ libs/material-color-utilities/LICENSE and retains the upstream file headers
 and per-language LICENSE files.
 
 ------------------------------------------------------------------------
+Software: Google Material Symbols Rounded
+Files: res/icons/material_symbol_*.svg
+Copyright: Google LLC
+License: Apache-2.0
+Upstream: https://github.com/google/material-design-icons
+
+The source distribution includes the upstream license in res/icons/LICENSE.
+The FlakeWM installation includes it as material/LICENSE.material-symbols
+under the FlakeWM data directory. See res/README.md for symbol names.
+
+------------------------------------------------------------------------
 Software: redshift 
 Files: src/output/gamma.c 
 Copyright: 2013-2014  Jon Lund Steffensen <jonlst@gmail.com>

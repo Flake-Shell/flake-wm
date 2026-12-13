@@ -321,6 +321,19 @@ include(cmake/data.cmake)
 include(cmake/abseil.cmake)
 add_subdirectory(protocols)
 add_subdirectory(src)
+wlcom_embed_files(flakewm FILES
+  res/icons/material_symbol_always_on_top.svg
+  res/icons/material_symbol_always_on_visible_workspace.svg
+  res/icons/material_symbol_check.svg
+  res/icons/material_symbol_close.svg
+  res/icons/material_symbol_maximize.svg
+  res/icons/material_symbol_minimize.svg
+  res/icons/material_symbol_move.svg
+  res/icons/material_symbol_move_workspace_left.svg
+  res/icons/material_symbol_move_workspace_right.svg
+  res/icons/material_symbol_normalize_window.svg
+  res/icons/material_symbol_resize.svg
+)
 
 if(WLCOM_FLAKECTL)
   add_subdirectory(tools/flakectl)

@@ -498,32 +498,98 @@ target_sources(flakewm PRIVATE
 #
 # Compositor-native ports of Deepin KWin's multitask view and Present Windows
 # effect. buttons/ holds the upstream button icons; not all are used yet.
-set(MULTITASK_SOURCE_ASSET_DIR
-  "${CMAKE_CURRENT_SOURCE_DIR}/shell/gxde/multitasking/buttons"
-)
-set(MULTITASK_INSTALL_ASSET_DIR
-  "${CMAKE_INSTALL_FULL_DATADIR}/flakewm/multitask/buttons"
-)
-file(CONFIGURE
-  OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/shell/gxde/multitasking/multitask_assets.h"
-  CONTENT [[
+function(wlcom_multitask_assets source_dir install_dir)
+  set(MULTITASK_SOURCE_ASSET_DIR "${CMAKE_CURRENT_SOURCE_DIR}/${source_dir}/buttons")
+  set(MULTITASK_INSTALL_ASSET_DIR "${CMAKE_INSTALL_FULL_DATADIR}/flakewm/${install_dir}/buttons")
+  file(CONFIGURE
+    OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/${source_dir}/multitask_assets.h"
+    CONTENT [[
 #pragma once
 
 #define MULTITASK_INSTALL_ASSET_DIR "@MULTITASK_INSTALL_ASSET_DIR@"
 
 #define MULTITASK_SOURCE_ASSET_DIR "@MULTITASK_SOURCE_ASSET_DIR@"
 ]]
-  @ONLY
-)
+    @ONLY
+  )
+  install(DIRECTORY "${source_dir}/buttons"
+    DESTINATION "${CMAKE_INSTALL_DATADIR}/flakewm/${install_dir}")
+endfunction()
 
-install(DIRECTORY shell/gxde/multitasking/buttons
-  DESTINATION ${CMAKE_INSTALL_DATADIR}/flakewm/multitask
+wlcom_multitask_assets(shell/gxde/multitasking multitask)
+wlcom_multitask_assets(shell/material/workspace_switcher material/workspace_switcher)
+
+# Material Color Utilities is kept pristine in libs/.
+set(material_color_root "${PROJECT_SOURCE_DIR}/libs/material-color-utilities")
+add_library(flakewm-material-palette STATIC
+  shell/material/palette/palette.cc
 )
+target_sources(flakewm-material-palette PRIVATE
+  "${material_color_root}/cpp/cam/cam.cc"
+  "${material_color_root}/cpp/cam/hct.cc"
+  "${material_color_root}/cpp/cam/hct_solver.cc"
+  "${material_color_root}/cpp/cam/viewing_conditions.cc"
+  "${material_color_root}/cpp/contrast/contrast.cc"
+  "${material_color_root}/cpp/dislike/dislike.cc"
+  "${material_color_root}/cpp/dynamiccolor/dynamic_color.cc"
+  "${material_color_root}/cpp/dynamiccolor/dynamic_scheme.cc"
+  "${material_color_root}/cpp/dynamiccolor/material_dynamic_colors.cc"
+  "${material_color_root}/cpp/palettes/tones.cc"
+  "${material_color_root}/cpp/scheme/scheme_content.cc"
+  "${material_color_root}/cpp/scheme/scheme_expressive.cc"
+  "${material_color_root}/cpp/scheme/scheme_fidelity.cc"
+  "${material_color_root}/cpp/scheme/scheme_fruit_salad.cc"
+  "${material_color_root}/cpp/scheme/scheme_monochrome.cc"
+  "${material_color_root}/cpp/scheme/scheme_neutral.cc"
+  "${material_color_root}/cpp/scheme/scheme_rainbow.cc"
+  "${material_color_root}/cpp/scheme/scheme_tonal_spot.cc"
+  "${material_color_root}/cpp/scheme/scheme_vibrant.cc"
+  "${material_color_root}/cpp/temperature/temperature_cache.cc"
+  "${material_color_root}/cpp/utils/utils.cc"
+  "${material_color_root}/cpp/quantize/lab.cc"
+)
+target_include_directories(flakewm-material-palette PRIVATE
+  "${PROJECT_SOURCE_DIR}" "${material_color_root}")
+# This upstream revision uses std::optional without including its header.
+set_source_files_properties("${material_color_root}/cpp/temperature/temperature_cache.cc"
+  PROPERTIES COMPILE_OPTIONS "-include;optional")
+target_link_libraries(flakewm-material-palette PRIVATE absl::strings)
+target_link_libraries(flakewm PRIVATE flakewm-material-palette)
+install(FILES "${material_color_root}/LICENSE"
+  DESTINATION "${CMAKE_INSTALL_DATADIR}/flakewm/material"
+  RENAME LICENSE.material-color-utilities)
+install(FILES "${PROJECT_SOURCE_DIR}/res/icons/LICENSE"
+  DESTINATION "${CMAKE_INSTALL_DATADIR}/flakewm/material"
+  RENAME LICENSE.material-symbols)
+
+add_executable(material-palette-test "${PROJECT_SOURCE_DIR}/tests/material-palette.cc")
+target_include_directories(material-palette-test PRIVATE "${PROJECT_SOURCE_DIR}")
+target_link_libraries(material-palette-test PRIVATE flakewm-material-palette)
+add_test(NAME material-palette COMMAND material-palette-test)
+
+add_executable(material-symbol-tint-test
+  "${PROJECT_SOURCE_DIR}/tests/material-symbol-tint.c"
+  painter/render.c)
+target_include_directories(material-symbol-tint-test PRIVATE
+  "${PROJECT_SOURCE_DIR}" "${PROJECT_SOURCE_DIR}/include")
+target_link_libraries(material-symbol-tint-test PRIVATE Wlroots::wlroots PkgConfig::WLCOM_DEPS)
+add_test(NAME material-symbol-tint COMMAND material-symbol-tint-test)
+
+add_test(NAME material-shell-option COMMAND flakewm --use-material-shell --version)
 
 target_sources(flakewm PRIVATE
   shell/gxde/multitasking/multitask_view/multitask_view.cc
   shell/gxde/multitasking/launcher_interface/launcher_interface.cc
   shell/gxde/multitasking/present_windows/present_windows.cc
+  shell/material/alt_tab/window_switcher.c
+  shell/material/icons/icons.c
+  shell/material/workspace_switcher/multitask_view.cc
+  shell/material/present_windows/present_windows.cc
+  shell/material/ssd/ssd.c
+  shell/material/theme/theme.c
+  shell/material/window_menu/window_menu.c
+  shell/material/split_screen_switcher/style.c
+  shell/shell_ui.c
 )
 
 # vendor/gxde/portal

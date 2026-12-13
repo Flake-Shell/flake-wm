@@ -15,9 +15,10 @@ WWW=		https://github.com/Flake-Shell/flake-wm
 
 # flakectl is Hyprland's hyprctl with parts of hyprutils, both BSD-3-Clause with
 # their own copyright lines. HYPRUTILS only carries the second notice.
-LICENSE=	BSD3CLAUSE GPLv1+ GPLv2+ GPLv3+ HYPRUTILS LGPL21+ MIT MITCMU \
+LICENSE=	APACHE20 BSD3CLAUSE GPLv1+ GPLv2+ GPLv3+ HYPRUTILS LGPL21+ MIT MITCMU \
 		MULANPSL2
 LICENSE_COMB=	multi
+LICENSE_FILE_APACHE20=	${WRKSRC}/libs/material-color-utilities/LICENSE
 LICENSE_NAME_HYPRUTILS=	BSD 3-Clause License (hyprutils, used by flakectl)
 LICENSE_NAME_MITCMU=	CMU License
 LICENSE_NAME_MULANPSL2=	Mulan Permissive Software License, Version 2

@@ -385,6 +385,8 @@ Usage: kylin-wlcom [options] [command]
 
 `--emergency-term-keybind` 启用 Win+q 打开终端，不受 `--no-default-keybind` 影响。
 
+`--use-material-shell` 启用 Material Shell 的 Alt+Tab 窗口切换器、工作区切换器（Win+Tab 或 Win+S）、窗口总览（Win+A）和服务端窗口装饰。Material SSD 采用 Material 3 主色描边，支持浅色、深色和自动模式。
+
 
 
 通过`-D`参数可以方便运行时调试, 支持参数如下: 

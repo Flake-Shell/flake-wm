@@ -13,7 +13,7 @@ Version:        3.0.6
 Release:        5%{?dist}
 Summary:        GXDE Wayland compositor
 
-License:        BSD-3-Clause AND GPL-1.0-or-later AND GPL-2.0-or-later AND GPL-3.0-or-later AND LGPL-2.1-or-later AND MIT AND MIT-CMU AND MulanPSL-2.0
+License:        Apache-2.0 AND BSD-3-Clause AND GPL-1.0-or-later AND GPL-2.0-or-later AND GPL-3.0-or-later AND LGPL-2.1-or-later AND MIT AND MIT-CMU AND MulanPSL-2.0
 URL:            https://github.com/Flake-Shell/flake-wm
 # ./build-rpm 从本地源码树生成同名 tarball ・ ./build-rpm makes the same tarball from a checkout.
 Source0:        %{url}/archive/%{tag}/flake-wm-%{tag}.tar.gz

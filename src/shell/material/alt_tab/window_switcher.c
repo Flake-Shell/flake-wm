@@ -33,7 +33,8 @@
 #include "server.h"
 #include "theme.h"
 #include "view/workspace.h"
-#include "view_p.h"
+#include "src/shell/shell_ui.h"
+#include "src/view/view_p.h"
 #include "widget/scaled_buffer.h"
 
 /* From Deepin KWin's theme */
@@ -581,7 +582,7 @@ static void handle_server_destroy(struct wl_listener* listener, void* data) {
     switcher = NULL;
 }
 
-bool window_switcher_create(struct view_manager* view_manager) {
+bool material_window_switcher_create(struct view_manager* view_manager) {
     static int forward = 1;
     static int backward = -1;
 

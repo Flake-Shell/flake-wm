@@ -390,6 +390,8 @@ Usage: kylin-wlcom [options] [command]
 
 `--emergency-term-keybind` binds Win+q to open a terminal and is not affected by `--no-default-keybind`.
 
+`--use-material-shell` selects the Material Shell implementations for Alt+Tab, the workspace switcher (Win+Tab or Win+S), Present Windows (Win+A), and server-side window decorations. The Material SSD uses Material 3 tokens, a primary-color outline, and an automatically selected light or dark palette.
+
 
 
 The `-D` argument allows convenient runtime debugging. The supported options are as follows:

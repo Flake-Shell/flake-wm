@@ -2,13 +2,18 @@
 //
 // SPDX-License-Identifier: GPL-1.0-or-later
 
+#include <math.h>
 #include <stdlib.h>
+
+#include <linux/input-event-codes.h>
 
 #include <wlr/types/wlr_seat.h>
 
 #include "input/cursor.h"
 #include "output.h"
 #include "scene/decoration.h"
+#include "src/shell/material/split_screen_switcher/style.h"
+#include "src/shell/material/theme/theme.h"
 #include "theme.h"
 #include "view_p.h"
 
@@ -24,6 +29,7 @@ struct split_screen_item {
 
     enum kywc_tile item_type;
     struct ky_scene_rect *rect;
+    enum material_split_tile_state state;
 
     struct wl_list link;
 };
@@ -60,8 +66,43 @@ struct split_screen_switcher {
 
 static struct split_screen_switcher_manager {
     struct wl_list split_screen_switchers;
+    bool use_material;
+    struct wl_listener material_theme_update;
     struct wl_listener server_destroy;
 } *manager = NULL;
+
+enum { MATERIAL_SPLIT_DISMISS_DELAY_MS = 260 };
+
+static void split_screen_hide(struct split_screen_switcher *box)
+{
+    wl_event_source_timer_update(box->timer, 0);
+    box->timer_triggered = false;
+    box->timer_for_hidden = false;
+    wl_list_remove(&box->hovered_view_unmap.link);
+    wl_list_init(&box->hovered_view_unmap.link);
+    ky_scene_node_set_enabled(&box->tree->node, false);
+}
+
+static void material_split_keep_open(struct split_screen_switcher *box)
+{
+    if (box->timer_for_hidden) {
+        wl_event_source_timer_update(box->timer, 0);
+        box->timer_for_hidden = false;
+    }
+}
+
+static void material_split_schedule_hide(struct split_screen_switcher *box)
+{
+    box->timer_for_hidden = true;
+    wl_event_source_timer_update(box->timer, MATERIAL_SPLIT_DISMISS_DELAY_MS);
+}
+
+static void material_split_set_state(struct split_screen_item *item,
+                                     enum material_split_tile_state state)
+{
+    item->state = state;
+    material_split_tile(item->rect, state);
+}
 
 static struct ky_scene_rect *split_screen_box_create_rect(struct ky_scene_tree *parent, int w,
                                                           int h, int radius,
@@ -92,6 +133,14 @@ static bool split_screen_item_hover(struct seat *seat, struct ky_scene_node *nod
 {
     struct split_screen_item *item = data;
 
+    if (manager->use_material) {
+        material_split_keep_open(item->box->parent);
+        if (!hold && item->state != MATERIAL_SPLIT_TILE_PRESSED) {
+            material_split_set_state(item, MATERIAL_SPLIT_TILE_HOVERED);
+        }
+        return false;
+    }
+
     /* set split_screen_switcher background */
     float bg[4] = { 255, 255, 255, 1 };
     ky_scene_rect_set_color(item->box->parent->rect, bg);
@@ -113,6 +162,13 @@ static void split_screen_item_leave(struct seat *seat, struct ky_scene_node *nod
                                     void *data)
 {
     struct split_screen_item *item = data;
+    if (manager->use_material) {
+        material_split_set_state(item, MATERIAL_SPLIT_TILE_IDLE);
+        if (last) {
+            material_split_schedule_hide(item->box->parent);
+        }
+        return;
+    }
     float color[4] = {
         (float)((0xE6E6E6 >> 16) & 0XFF) / 255,
         (float)((0xE6E6E6 >> 8) & 0XFF) / 255,
@@ -126,6 +182,24 @@ static void split_screen_item_click(struct seat *seat, struct ky_scene_node *nod
                                     bool pressed, uint32_t time, enum click_state state, void *data)
 {
     struct split_screen_item *item = data;
+
+    if (manager->use_material) {
+        if (button != BTN_LEFT) {
+            return;
+        }
+        if (pressed) {
+            material_split_set_state(item, MATERIAL_SPLIT_TILE_PRESSED);
+        } else if (state != CLICK_STATE_FOCUS_LOST && item->state == MATERIAL_SPLIT_TILE_PRESSED) {
+            material_split_set_state(item, MATERIAL_SPLIT_TILE_IDLE);
+            split_screen_hide(item->box->parent);
+            struct view *view = view_from_kywc_view(item->kywc_view);
+            struct output *output = output_from_kywc_output(view->output);
+            view_begin_tile_preview(view, seat, output, item->item_type);
+        } else {
+            material_split_set_state(item, MATERIAL_SPLIT_TILE_IDLE);
+        }
+        return;
+    }
 
     float color[4] = {
         (float)((0xB9B9B9 >> 16) & 0XFF) / 255,
@@ -214,6 +288,9 @@ static struct split_screen_item *split_screen_item_create(struct split_screen_bo
         item->rect = split_screen_box_create_rect(box->tree, 40, 56, 4, color);
     }
 
+    if (manager->use_material) {
+        material_split_set_state(item, MATERIAL_SPLIT_TILE_IDLE);
+    }
     split_screen_item_set_position(item);
     input_event_node_create(&item->rect->node, &split_screen_item_impl, &get_split_screen_item_root,
                             NULL, item);
@@ -239,6 +316,9 @@ static struct split_screen_box *split_screen_box_create(struct split_screen_swit
     box->tree = ky_scene_tree_create(parent->tree);
     box->deco = split_screen_box_create_deco(box->tree, 90, 64, 1, 6);
     box->rect = split_screen_box_create_rect(box->tree, 90, 64, 6, color);
+    if (manager->use_material) {
+        material_split_surface(box->deco, box->rect, false);
+    }
 
     int count = 0;
     if (mode == LAYOUT_STATE_HALF_SCREEN) {
@@ -285,7 +365,9 @@ static void split_screen_switcher_handle_seat_destroy(struct wl_listener *listen
 
     ky_scene_node_destroy(&split_screen_switcher->tree->node);
 
-    wl_event_source_remove(split_screen_switcher->timer);
+    if (split_screen_switcher->timer) {
+        wl_event_source_remove(split_screen_switcher->timer);
+    }
     free(split_screen_switcher);
 }
 
@@ -294,6 +376,10 @@ static bool split_screen_box_hover(struct seat *seat, struct ky_scene_node *node
 {
     struct split_screen_switcher *box = data;
 
+    if (manager->use_material) {
+        material_split_keep_open(box);
+        return false;
+    }
     float bg[4] = { 255, 255, 255, 1 };
     ky_scene_rect_set_color(box->rect, bg);
     ky_scene_node_set_enabled(&box->tree->node, true);
@@ -305,6 +391,12 @@ static void split_screen_box_leave(struct seat *seat, struct ky_scene_node *node
 {
     struct split_screen_switcher *box = data;
 
+    if (manager->use_material) {
+        if (last) {
+            material_split_schedule_hide(box);
+        }
+        return;
+    }
     float bg[4] = { 255, 255, 255, 0 };
     ky_scene_rect_set_color(box->rect, bg);
     ky_scene_node_set_enabled(&box->tree->node, false);
@@ -332,17 +424,18 @@ static void split_screen_switcher_handle_hoverd_view_unmap(struct wl_listener *l
 {
     struct split_screen_switcher *box = wl_container_of(listener, box, hovered_view_unmap);
 
-    wl_list_remove(&box->hovered_view_unmap.link);
-    wl_list_init(&box->hovered_view_unmap.link);
-
-    split_screen_switcher_show(box->view, box->seat, false);
+    split_screen_hide(box);
 }
 
 static int handle_split_screen_box(void *data)
 {
     struct split_screen_switcher *box = data;
-    box->timer_triggered = true;
-    split_screen_switcher_show(box->view, box->seat, !box->timer_for_hidden);
+    if (box->timer_for_hidden) {
+        split_screen_hide(box);
+    } else {
+        box->timer_triggered = true;
+        split_screen_switcher_show(box->view, box->seat, true);
+    }
     return 0;
 }
 
@@ -371,6 +464,9 @@ static struct split_screen_switcher *split_screen_switcher_create(struct seat *s
 
     ky_scene_node_set_position(ky_scene_node_from_decoration(box->deco), 0, 0);
     ky_scene_node_set_position(&box->rect->node, 1, 1);
+    if (manager->use_material) {
+        material_split_surface(box->deco, box->rect, true);
+    }
 
     wl_list_init(&box->split_screen_boxs);
     for (int i = 0; i < LAYOUT_STATE_COUNT; i++) {
@@ -387,6 +483,10 @@ static struct split_screen_switcher *split_screen_switcher_create(struct seat *s
 
     struct wl_event_loop *loop = wl_display_get_event_loop(seat->wlr_seat->display);
     box->timer = wl_event_loop_add_timer(loop, handle_split_screen_box, box);
+    if (!box->timer) {
+        split_screen_switcher_handle_seat_destroy(&box->seat_destroy, NULL);
+        return NULL;
+    }
 
     return box;
 }
@@ -400,7 +500,7 @@ static struct split_screen_switcher *split_screen_switcher_from_seat(struct seat
             return box;
         }
     }
-    return split_screen_switcher_create(seat, view);
+    return view ? split_screen_switcher_create(seat, view) : NULL;
 }
 
 void split_screen_switcher_show(struct view *view, struct seat *seat, bool enabled)
@@ -409,9 +509,27 @@ void split_screen_switcher_show(struct view *view, struct seat *seat, bool enabl
         return;
     }
 
-    struct split_screen_switcher *box = split_screen_switcher_from_seat(seat, view);
+    struct split_screen_switcher *box = split_screen_switcher_from_seat(seat, enabled ? view : NULL);
     if (!box) {
         return;
+    }
+
+    if (!enabled) {
+        if (manager->use_material && box->tree->node.enabled) {
+            material_split_schedule_hide(box);
+        } else {
+            split_screen_hide(box);
+        }
+        return;
+    }
+
+    bool same_view = box->view == view;
+    if (manager->use_material && same_view && box->tree->node.enabled) {
+        material_split_keep_open(box);
+        return;
+    }
+    if (manager->use_material && !same_view) {
+        split_screen_hide(box);
     }
 
     box->view = view;
@@ -420,21 +538,13 @@ void split_screen_switcher_show(struct view *view, struct seat *seat, bool enabl
         struct split_screen_item *item;
         wl_list_for_each(item, &split_screen_box->items, link) {
             item->kywc_view = &view->base;
+            if (manager->use_material) {
+                material_split_set_state(item, MATERIAL_SPLIT_TILE_IDLE);
+            }
         }
     }
 
     struct theme *theme = theme_manager_get_theme();
-
-    if (!enabled) {
-        wl_event_source_timer_update(box->timer, 0);
-        box->timer_triggered = false;
-        box->timer_for_hidden = false;
-
-        wl_list_remove(&box->hovered_view_unmap.link);
-        wl_list_init(&box->hovered_view_unmap.link);
-        ky_scene_node_set_enabled(&box->tree->node, false);
-        return;
-    }
 
     if (!box->timer_triggered) {
         wl_event_source_timer_update(box->timer, 500);
@@ -451,6 +561,10 @@ void split_screen_switcher_show(struct view *view, struct seat *seat, bool enabl
     }
 
     struct output *output = input_current_output(seat);
+    if (!output) {
+        split_screen_hide(box);
+        return;
+    }
     int max_x = output->geometry.x + output->geometry.width;
     if (x + box->width > max_x) {
         x = max_x - box->width;
@@ -458,14 +572,47 @@ void split_screen_switcher_show(struct view *view, struct seat *seat, bool enabl
 
     int y = view->base.ssd & KYWC_SSD_TITLE ? view->base.geometry.y - 6
                                             : view->base.geometry.y + theme->button_width + 2;
+    if (manager->use_material) {
+        int min_x = output->geometry.x;
+        int min_y = output->geometry.y;
+        int max_y = output->geometry.y + output->geometry.height;
+        x = fmax(min_x, fmin(seat->cursor->lx - box->width / 2, max_x - box->width));
+        y = view->base.geometry.y + 4;
+        if (y + box->height > max_y) {
+            y = max_y - box->height;
+        }
+        y = fmax(min_y, y);
+    }
     ky_scene_node_set_position(&box->tree->node, x, y);
     ky_scene_node_set_enabled(&box->tree->node, true);
+}
+
+static void handle_material_theme_update(struct wl_listener *listener, void *data)
+{
+    struct split_screen_switcher *switcher;
+    wl_list_for_each(switcher, &manager->split_screen_switchers, link) {
+        material_split_surface(switcher->deco, switcher->rect, true);
+        struct split_screen_box *box;
+        wl_list_for_each(box, &switcher->split_screen_boxs, link) {
+            material_split_surface(box->deco, box->rect, false);
+            struct split_screen_item *item;
+            wl_list_for_each(item, &box->items, link) {
+                material_split_tile(item->rect, item->state);
+            }
+        }
+    }
 }
 
 static void handle_server_destroy(struct wl_listener *listener, void *data)
 {
     wl_list_remove(&manager->server_destroy.link);
+    wl_list_remove(&manager->material_theme_update.link);
+    struct split_screen_switcher *box, *tmp;
+    wl_list_for_each_safe(box, tmp, &manager->split_screen_switchers, link) {
+        split_screen_switcher_handle_seat_destroy(&box->seat_destroy, NULL);
+    }
     free(manager);
+    manager = NULL;
 }
 
 bool split_screen_switcher_manager_create(struct view_manager *view_manager)
@@ -476,6 +623,11 @@ bool split_screen_switcher_manager_create(struct view_manager *view_manager)
     }
 
     wl_list_init(&manager->split_screen_switchers);
+    wl_list_init(&manager->material_theme_update.link);
+    if (view_manager->server->options.use_material_shell) {
+        manager->material_theme_update.notify = handle_material_theme_update;
+        manager->use_material = material_theme_add_update_listener(&manager->material_theme_update);
+    }
 
     manager->server_destroy.notify = handle_server_destroy;
     server_add_destroy_listener(view_manager->server, &manager->server_destroy);

@@ -17,7 +17,7 @@
 // Present Windows effect (ExposeAll, Win+A). Layout, decals and interaction
 // follow upstream deepin-kwin's presentwindows.cpp.
 
-#include "src/shell/gxde/multitasking/present_windows/present_windows.h"
+#include "src/shell/shell_ui.h"
 
 #include <glib.h>
 #include <linux/input-event-codes.h>
@@ -2018,15 +2018,13 @@ bool CreatePresentWindows(view_manager* manager) {
 }  // namespace shell
 }  // namespace flakewm
 
-// The C entry points, see the header.
+namespace {
 
-// NOLINTNEXTLINE(readability-identifier-naming): the C name
-bool present_windows_create(view_manager* view_manager) {
+bool Create(view_manager* view_manager) {
   return flakewm::shell::CreatePresentWindows(view_manager);
 }
 
-// NOLINTNEXTLINE(readability-identifier-naming): the C name
-bool present_windows_toggle(void) {
+bool Toggle(void) {
   if (flakewm::shell::instance == nullptr) {
     return false;
   }
@@ -2034,62 +2032,68 @@ bool present_windows_toggle(void) {
   return true;
 }
 
-// NOLINTNEXTLINE(readability-identifier-naming): the C name
-bool present_windows_show_uuids(const char* const* uuids, size_t count) {
+bool ShowUuids(const char* const* uuids, size_t count) {
   return flakewm::shell::instance != nullptr &&
          flakewm::shell::instance->ShowUuids(uuids, count);
 }
 
-// NOLINTNEXTLINE(readability-identifier-naming): the C name
-bool present_windows_portal_begin(void) {
+bool PortalBegin(void) {
   return flakewm::shell::instance != nullptr &&
          flakewm::shell::instance->PortalBegin();
 }
 
-// NOLINTNEXTLINE(readability-identifier-naming): the C name
-void present_windows_portal_end(void) {
+void PortalEnd(void) {
   if (flakewm::shell::instance != nullptr) {
     flakewm::shell::instance->PortalEnd();
   }
 }
 
-// NOLINTNEXTLINE(readability-identifier-naming): the C name
-bool present_windows_portal_active(void) {
+bool PortalActive(void) {
   return flakewm::shell::instance != nullptr &&
          flakewm::shell::instance->PortalActive();
 }
 
-// NOLINTNEXTLINE(readability-identifier-naming): the C name
-bool present_windows_portal_in_area(int x, int y) {
+bool PortalInArea(int x, int y) {
   return flakewm::shell::instance != nullptr &&
          flakewm::shell::instance->PortalInArea(x, y);
 }
 
-// NOLINTNEXTLINE(readability-identifier-naming): the C name
-void present_windows_portal_set_reserved(int x, int y, int w, int h) {
+void PortalSetReserved(int x, int y, int w, int h) {
   flakewm::shell::portal_reserved = {x, y, w, h};
   LOG(INFO) << "(Portal) reserved panel " << x << "," << y << " " << w << "x"
             << h;
 }
 
-// NOLINTNEXTLINE(readability-identifier-naming): the C name
-view* present_windows_portal_view_at(double lx, double ly, double* sx,
+view* PortalViewAt(double lx, double ly, double* sx,
                                      double* sy) {
   return flakewm::shell::instance != nullptr
              ? flakewm::shell::instance->PortalViewAt(lx, ly, sx, sy)
              : nullptr;
 }
 
-// NOLINTNEXTLINE(readability-identifier-naming): the C name
-size_t present_windows_portal_item_count(void) {
+size_t PortalItemCount(void) {
   return flakewm::shell::instance != nullptr
              ? flakewm::shell::instance->PortalItemCount()
              : 0;
 }
 
-// NOLINTNEXTLINE(readability-identifier-naming): the C name
-view* present_windows_portal_item(size_t index, kywc_box* box) {
+view* PortalItem(size_t index, kywc_box* box) {
   return flakewm::shell::instance != nullptr
              ? flakewm::shell::instance->PortalItem(index, box)
              : nullptr;
 }
+}  // namespace
+
+const present_windows_impl material_present_windows = {
+    .create = Create,
+    .toggle = Toggle,
+    .show_uuids = ShowUuids,
+    .portal_begin = PortalBegin,
+    .portal_end = PortalEnd,
+    .portal_active = PortalActive,
+    .portal_in_area = PortalInArea,
+    .portal_set_reserved = PortalSetReserved,
+    .portal_view_at = PortalViewAt,
+    .portal_item_count = PortalItemCount,
+    .portal_item = PortalItem,
+};

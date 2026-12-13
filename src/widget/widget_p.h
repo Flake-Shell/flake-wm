@@ -39,6 +39,8 @@ struct widget {
     uint32_t text_attr;
     bool layout_is_right_to_left;
     int text_padding_left;
+    int checkmark_size, checkmark_inset;
+    const char *symbol_svg, *checkmark_svg;
 
     /* color in this widget */
     float background_color[4];

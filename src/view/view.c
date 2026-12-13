@@ -19,6 +19,8 @@
 #include "output.h"
 #include "scene/surface.h"
 #include "server.h"
+#include "src/shell/material/ssd/ssd.h"
+#include "src/shell/shell_ui.h"
 #include "theme.h"
 #include "view/session_lock.h"
 #include "view/workspace.h"
@@ -391,11 +393,15 @@ void view_update_round_corner(struct view *view)
         need_corner &= kywc_view->ssd != KYWC_SSD_NONE;
     }
     bool need_top_corner = need_corner && !(kywc_view->ssd & KYWC_SSD_TITLE);
+    int corner = view_manager->server->options.use_material_shell &&
+                         kywc_view->ssd != KYWC_SSD_NONE
+                     ? material_ssd_content_radius(kywc_view)
+                     : theme->corner_radius;
 
-    radius[KY_SCENE_ROUND_CORNER_RB] = need_corner ? theme->corner_radius : 0;
-    radius[KY_SCENE_ROUND_CORNER_RT] = need_top_corner ? theme->corner_radius : 0;
-    radius[KY_SCENE_ROUND_CORNER_LB] = need_corner ? theme->corner_radius : 0;
-    radius[KY_SCENE_ROUND_CORNER_LT] = need_top_corner ? theme->corner_radius : 0;
+    radius[KY_SCENE_ROUND_CORNER_RB] = need_corner ? corner : 0;
+    radius[KY_SCENE_ROUND_CORNER_RT] = need_top_corner ? corner : 0;
+    radius[KY_SCENE_ROUND_CORNER_LB] = need_corner ? corner : 0;
+    radius[KY_SCENE_ROUND_CORNER_LT] = need_top_corner ? corner : 0;
     ky_scene_node_set_radius(&buffer->node, radius);
 }
 
@@ -2079,7 +2085,12 @@ static void handle_server_ready(struct wl_listener *listener, void *data)
 {
     theme_manager_add_update_listener(&view_manager->theme_update);
     window_menu_manager_create(view_manager);
-    window_switcher_create(view_manager);
+    if (view_manager->server->options.use_material_shell) {
+        kywc_log(KYWC_INFO, "Using Material Shell");
+        material_window_switcher_create(view_manager);
+    } else {
+        window_switcher_create(view_manager);
+    }
     maximize_switcher_create(view_manager);
     multitask_view_create(view_manager);
     present_windows_create(view_manager);
