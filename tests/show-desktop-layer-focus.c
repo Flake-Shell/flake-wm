@@ -32,6 +32,11 @@ struct kywc_output *kywc_output_get_primary(void)
     return primary_output;
 }
 
+bool wlr_seat_keyboard_has_grab(struct wlr_seat *seat)
+{
+    return seat->keyboard_state.grab != seat->keyboard_state.default_grab;
+}
+
 void seat_focus_surface(struct seat *seat, struct wlr_surface *surface)
 {
     seat->wlr_seat->keyboard_state.focused_surface = surface;
@@ -140,6 +145,7 @@ static void test_focus_delivery(void)
     struct cursor cursor = { .lx = 1920, .ly = 100 };
     struct seat seat = { .wlr_seat = &wlr_seat, .cursor = &cursor };
     init_context(&context);
+    wlr_seat.keyboard_state.default_grab = &grab;
     wlr_seat.keyboard_state.grab = &grab;
 
     assert(!wlr_layer_shell_focus_desktop(&seat));
@@ -148,6 +154,22 @@ static void test_focus_delivery(void)
               ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM);
     add_layer(&context, &cursor_icons, 1, "dde-shell/desktop-icons",
               ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM);
+
+    /* The dialog keeps focus until the grab ends, even with desktop icons mapped. */
+    struct wlr_surface dialog = { 0 };
+    struct wlr_seat_keyboard_grab exclusive = { 0 };
+    wlr_seat.keyboard_state.focused_surface = &dialog;
+    wlr_seat.keyboard_state.grab = &exclusive;
+    assert(!wlr_layer_shell_focus_desktop(&seat));
+    assert(wlr_seat.keyboard_state.focused_surface == &dialog);
+    assert(wlr_seat.keyboard_state.grab == &exclusive);
+    wlr_seat.keyboard_state.grab = &grab;
+
+    struct seat_keyboard_grab menu = { 0 };
+    seat.keyboard_grab = &menu;
+    assert(!wlr_layer_shell_focus_desktop(&seat));
+    assert(wlr_seat.keyboard_state.focused_surface == &dialog);
+    seat.keyboard_grab = NULL;
 
     assert(wlr_layer_shell_focus_desktop(&seat));
     assert(wlr_seat.keyboard_state.focused_surface == &cursor_icons.surface);

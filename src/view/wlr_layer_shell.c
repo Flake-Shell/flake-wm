@@ -825,7 +825,8 @@ layer_shell_find_desktop(const struct wl_list *outputs, const struct kywc_output
 
 bool wlr_layer_shell_focus_desktop(struct seat *seat)
 {
-    if (!manager) {
+    /* seat_focus_surface enters the surface directly, bypassing keyboard grabs. */
+    if (!manager || !seat || seat->keyboard_grab || wlr_seat_keyboard_has_grab(seat->wlr_seat)) {
         return false;
     }
 

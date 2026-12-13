@@ -405,6 +405,10 @@ if(WLCOM_WLR_LAYER_SHELL)
   target_sources(flakewm PRIVATE
     view/wlr_layer_shell.c
   )
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_test(NAME show-desktop-layer-focus
+      COMMAND sh "${PROJECT_SOURCE_DIR}/tests/run-show-desktop-layer-focus.sh")
+  endif()
 endif()
 
 if(WLCOM_KDE_PLASMA_SHELL)
