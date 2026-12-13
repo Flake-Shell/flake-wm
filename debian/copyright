@@ -5,6 +5,12 @@ Files: *
 Copyright: 2023, KylinSoft Co., Ltd.
 License: GPL-1.0-or-later
 
+Files: libs/material-color-utilities/*
+Copyright: 2021-2025, Google LLC
+License: Apache-2.0
+Comment: Material Color Utilities, distributed in the source package.
+ Upstream revision eeaf82b8e11bf20f6d8da7c76336575b69e79e01.
+
 Files: tools/flakectl/hyprland/*
 Copyright: 2022-2026, vaxerski
 License: BSD-3-Clause
@@ -52,3 +58,7 @@ License: BSD-3-Clause
 License: GPL-3.0-or-later
  On Debian systems, the complete text of the GNU General Public License
  version 3 can be found in "/usr/share/common-licenses/GPL-3".
+
+License: Apache-2.0
+ On Debian systems, the complete text of the Apache License, Version 2.0
+ can be found in "/usr/share/common-licenses/Apache-2.0".

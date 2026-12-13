@@ -57,3 +57,12 @@
 * **提交日期**: Tue Aug 18 08:53:30 2026 -0400
 * **拉取日期**: Thu Sep 3 12:35:10 -0500
 * **许可证**: [Apache License Version 2.0](./abseil-cpp/LICENSE)
+
+## Material Color Utilities
+* **原作者**: Material Foundation
+* **原储存库**: https://github.com/material-foundation/material-color-utilities
+* **Commit ID**: [`eeaf82b8e11bf20f6d8da7c76336575b69e79e01`](https://github.com/material-foundation/material-color-utilities/commit/eeaf82b8e11bf20f6d8da7c76336575b69e79e01)
+* **提交日期**: Jan 20<sup>th</sup>, 2026.
+* **拉取日期**: Feb 3<sup>rd</sup>, 2026.
+* **许可证**: [Apache License 2.0](./material-color-utilities/LICENSE)
+* **版权所有**: 2021–2025 Google LLC

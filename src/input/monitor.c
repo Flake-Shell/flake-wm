@@ -3,8 +3,10 @@
 // SPDX-License-Identifier: GPL-1.0-or-later
 
 #include <stdlib.h>
+#include <string.h>
 
 #include <kywc/log.h>
+#include <wlr/types/wlr_pointer.h>
 
 #include "input/seat.h"
 #include "input_p.h"
@@ -87,18 +89,25 @@ static void handle_output_on(struct wl_listener *listener, void *data)
 {
     struct cursor_output *cursor_output = wl_container_of(listener, cursor_output, on);
     struct kywc_output *kywc_output = cursor_output->output;
-    if (kywc_output != kywc_output_get_primary()) {
-        return;
-    }
+    bool is_primary = kywc_output == kywc_output_get_primary();
 
     struct input *input;
     struct input_manager *input_manager = cursor_output->monitor->input_manager;
     wl_list_for_each(input, &input_manager->inputs, link) {
-        if (input->prop.type != WLR_INPUT_DEVICE_TOUCH || input->mapped_output) {
+        if (input->mapped_output) {
             continue;
         }
 
-        // mapped to primary output
+        if (input->prop.type == WLR_INPUT_DEVICE_POINTER) {
+            /* the pointer of a nested output window belongs to that output */
+            const char *name = wlr_pointer_from_input_device(input->wlr_input)->output_name;
+            if (!name || strcmp(name, kywc_output->name)) {
+                continue;
+            }
+        } else if (input->prop.type != WLR_INPUT_DEVICE_TOUCH || !is_primary) {
+            continue;
+        }
+
         struct input_state state = input->state;
         state.mapped_to_output = kywc_output->name;
         input_set_state(input, &state);

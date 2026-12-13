@@ -10,6 +10,7 @@
 #include <wlr/backend/session.h>
 #include <wlr/types/wlr_cursor.h>
 #include <wlr/types/wlr_keyboard_shortcuts_inhibit_v1.h>
+#include <wlr/types/wlr_pointer.h>
 #include <wlr/types/wlr_pointer_constraints_v1.h>
 #include <wlr/types/wlr_pointer_gestures_v1.h>
 #include <wlr/types/wlr_relative_pointer_v1.h>
@@ -326,6 +327,11 @@ static struct input *input_create(const char *name, struct wlr_input_device *wlr
         if (primary) {
             state.mapped_to_output = primary->name;
         }
+    }
+
+    /* a nested session has one pointer for each output window */
+    if (input->prop.type == WLR_INPUT_DEVICE_POINTER && !state.mapped_to_output) {
+        state.mapped_to_output = wlr_pointer_from_input_device(wlr_input)->output_name;
     }
 
     input_set_state(input, &state);

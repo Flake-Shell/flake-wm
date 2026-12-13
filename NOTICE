@@ -11,6 +11,18 @@ LICENSES FOR MORE DETAILS.
 Copyright Notice and License Texts
 
 ------------------------------------------------------------------------
+Software: Material Color Utilities
+Files: libs/material-color-utilities/*
+Copyright: 2021-2025 Google LLC
+License: Apache-2.0
+Upstream: https://github.com/material-foundation/material-color-utilities
+Revision: eeaf82b8e11bf20f6d8da7c76336575b69e79e01
+
+The source distribution includes the upstream license text in
+libs/material-color-utilities/LICENSE and retains the upstream file headers
+and per-language LICENSE files.
+
+------------------------------------------------------------------------
 Software: redshift 
 Files: src/output/gamma.c 
 Copyright: 2013-2014  Jon Lund Steffensen <jonlst@gmail.com>

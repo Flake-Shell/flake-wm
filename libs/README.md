@@ -64,3 +64,12 @@ libraries. See [WLR_UPGRADE.md](../WLR_UPGRADE.md) for minimum versions.
 * **Commit date**: Tue Aug 18 08:53:30 2026 -0400
 * **Clone date**: Thu Sep 3 12:35:10 -0500
 * **License**: [Apache License Version 2.0](./abseil-cpp/LICENSE)
+
+## Material Color Utilities
+* **Author**: Material Foundation
+* **Repository**: https://github.com/material-foundation/material-color-utilities
+* **Commit ID**: [`eeaf82b8e11bf20f6d8da7c76336575b69e79e01`](https://github.com/material-foundation/material-color-utilities/commit/eeaf82b8e11bf20f6d8da7c76336575b69e79e01)
+* **Commit date**: Jan 20<sup>th</sup>, 2026.
+* **Check out date**: Feb 3<sup>rd</sup>, 2026.
+* **License**: [Apache License 2.0](./material-color-utilities/LICENSE)
+* **Copyright**: 2021–2025 Google LLC
