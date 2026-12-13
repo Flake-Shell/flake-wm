@@ -1,3 +1,9 @@
+flakewm (3.0.7-gxde4) UNRELEASED; urgency=medium
+
+  * fix: focus desktop layer surface after show-desktop
+
+ -- gfdgd_xi <3025613752@qq.com>  Sun, 13 Dec 2026 13:27:53 +0800
+
 flakewm (3.0.7-gxde3) lizhi; urgency=medium
 
   * 支持用户在 AI 控制期间随时撤销授权
