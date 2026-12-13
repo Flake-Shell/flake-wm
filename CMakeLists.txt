@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(flakewm VERSION 1.3.0 LANGUAGES C CXX)
+project(flakewm VERSION 3.0.8 LANGUAGES C CXX)
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Debug CACHE STRING "Choose the type of build" FORCE)

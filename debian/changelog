@@ -1,3 +1,9 @@
+flakewm (3.0.8-gxde1) UNRELEASED; urgency=medium
+
+  * Added optional UI for Material 3 designed shell.
+
+ -- CharOfString <root@charofstring.cc>  Sun, 13 Dec 2026 17:15:07 -0600
+
 flakewm (3.0.7-gxde4) UNRELEASED; urgency=medium
 
   * fix: focus desktop layer surface after show-desktop
