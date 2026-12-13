@@ -14,6 +14,7 @@
 #include "render/renderer.h"
 #include "scene/render.h"
 #include "scene/thumbnail.h"
+#include "security.h"
 #include "server.h"
 #include "theme.h"
 #include "util/wayland.h"
@@ -71,6 +72,7 @@ struct view_thumbnail {
 
     struct view *view;
     struct wl_listener view_unmap;
+    struct wl_listener view_app_id;
 
     int source_offset_x, source_offset_y;
     struct ky_scene_node *source_node;
@@ -253,13 +255,13 @@ static struct view_thumbnail *find_view_thumbnail(struct view *view, uint32_t op
 
 static struct workspace_thumbnail *find_workspace_thumbnail(struct workspace *workspace,
                                                             struct kywc_output *output, float scale,
-                                                            bool single_plane)
+                                                            uint32_t options)
 {
     struct workspace_thumbnail *workspace_thumbnail;
     wl_list_for_each(workspace_thumbnail, &manager->workspace_thumbnails, link) {
         if (workspace_thumbnail->workspace == workspace &&
             workspace_thumbnail->base.scale == scale && workspace_thumbnail->output == output &&
-            workspace_thumbnail->base.single_plane == single_plane) {
+            workspace_thumbnail->options == options) {
             return workspace_thumbnail;
         }
     }
@@ -442,10 +444,13 @@ static struct wlr_buffer *view_thumbnail_render(struct thumbnail_buffer *thumbna
     pixman_region32_init_rect(&target.damage, 0, 0, bounding_box.width, bounding_box.height);
 
     struct ky_scene_node *source_node = view_thumbnail->source_node;
-    bool old_state = source_node->enabled;
-    source_node->enabled = true;
-    source_node->impl.render(source_node, -bounding_box.x, -bounding_box.y, &target);
-    source_node->enabled = old_state;
+    if (!(view_thumbnail->options & THUMBNAIL_FILTER_PREVIEW) ||
+        !security_preview_view_excluded(view_thumbnail->view)) {
+        bool old_state = source_node->enabled;
+        source_node->enabled = true;
+        source_node->impl.render(source_node, -bounding_box.x, -bounding_box.y, &target);
+        source_node->enabled = old_state;
+    }
     bool submitted = ky_scene_render_target_submit(&target, 0);
     pixman_region32_fini(&target.damage);
 
@@ -509,6 +514,7 @@ static void view_thumbnail_destroy(struct thumbnail_buffer *thumbnail_buffer)
     }
 
     wl_list_remove(&view_thumbnail->view_unmap.link);
+    wl_list_remove(&view_thumbnail->view_app_id.link);
     wl_list_remove(&view_thumbnail->source_damage.link);
     wl_list_remove(&view_thumbnail->link);
 
@@ -540,6 +546,8 @@ static void view_thumbnail_handle_source_destroy(struct wl_listener *listener, v
     view_thumbnail->source_node = NULL;
     wl_list_remove(&view_thumbnail->view_unmap.link);
     wl_list_init(&view_thumbnail->view_unmap.link);
+    wl_list_remove(&view_thumbnail->view_app_id.link);
+    wl_list_init(&view_thumbnail->view_app_id.link);
     wl_list_remove(&view_thumbnail->source_damage.link);
     wl_list_init(&view_thumbnail->source_damage.link);
     /* force destroyed when source node destroy */
@@ -559,6 +567,13 @@ static void view_thumbnail_handle_source_damage(struct wl_listener *listener, vo
 {
     struct view_thumbnail *view_thumbnail =
         wl_container_of(listener, view_thumbnail, source_damage);
+    view_thumbnail->base.was_damaged = true;
+    thumbnail_manager_schedule_frame();
+}
+
+static void view_thumbnail_handle_app_id(struct wl_listener *listener, void *data)
+{
+    struct view_thumbnail *view_thumbnail = wl_container_of(listener, view_thumbnail, view_app_id);
     view_thumbnail->base.was_damaged = true;
     thumbnail_manager_schedule_frame();
 }
@@ -613,6 +628,11 @@ static struct view_thumbnail *view_thumbnail_get_or_create(struct view *view, ui
     view_thumbnail->view = view;
     view_thumbnail->view_unmap.notify = view_thumbnail_handle_source_destroy;
     wl_signal_add(&view->base.events.unmap, &view_thumbnail->view_unmap);
+    wl_list_init(&view_thumbnail->view_app_id.link);
+    if (options & THUMBNAIL_FILTER_PREVIEW) {
+        view_thumbnail->view_app_id.notify = view_thumbnail_handle_app_id;
+        wl_signal_add(&view->base.events.app_id, &view_thumbnail->view_app_id);
+    }
 
     /* use surface_tree if has no server decoration */
     view_thumbnail->source_node =
@@ -677,7 +697,9 @@ static struct wlr_buffer *workspace_thumbnail_render(struct thumbnail_buffer *th
     wl_list_for_each_reverse(view_proxy, &workspace_thumbnail->workspace->view_proxies,
                              workspace_link) {
         if (!view_proxy->view->base.mapped || view_proxy->view->base.minimized ||
-            view_proxy->view->output != workspace_thumbnail->output) {
+            view_proxy->view->output != workspace_thumbnail->output ||
+            ((workspace_thumbnail->options & THUMBNAIL_FILTER_PREVIEW) &&
+             security_preview_view_excluded(view_proxy->view))) {
             continue;
         }
 
@@ -951,10 +973,12 @@ static void workspace_thumbnail_create_entries(struct workspace_thumbnail *works
 
 static struct workspace_thumbnail *
 workspace_thumbnail_get_or_create(struct workspace *workspace, struct kywc_output *kywc_output,
-                                  float scale, bool single_plane)
+                                  float scale, uint32_t options)
 {
+    options |= THUMBNAIL_DISABLE_ROUND_CORNER | THUMBNAIL_DISABLE_SHADOW |
+               THUMBNAIL_ENABLE_SECURITY;
     struct workspace_thumbnail *workspace_thumbnail =
-        find_workspace_thumbnail(workspace, kywc_output, scale, single_plane);
+        find_workspace_thumbnail(workspace, kywc_output, scale, options);
     if (workspace_thumbnail) {
         return workspace_thumbnail;
     }
@@ -965,18 +989,15 @@ workspace_thumbnail_get_or_create(struct workspace *workspace, struct kywc_outpu
     }
 
     wl_list_init(&workspace_thumbnail->entries);
-    thumbnail_buffer_init(&workspace_thumbnail->base, scale, single_plane);
+    thumbnail_buffer_init(&workspace_thumbnail->base, scale,
+                          options & THUMBNAIL_ENABLE_SINGLE_PLANE);
     workspace_thumbnail->base.type = THUMBNAIL_TYPE_WORKSPACE;
     workspace_thumbnail->base.render = workspace_thumbnail_render;
     workspace_thumbnail->base.destroy = workspace_thumbnail_destroy;
 
     workspace_thumbnail->workspace = workspace;
     workspace_thumbnail->output = kywc_output;
-    workspace_thumbnail->options =
-        THUMBNAIL_DISABLE_ROUND_CORNER | THUMBNAIL_DISABLE_SHADOW | THUMBNAIL_ENABLE_SECURITY;
-    if (single_plane) {
-        workspace_thumbnail->options |= THUMBNAIL_ENABLE_SINGLE_PLANE;
-    }
+    workspace_thumbnail->options = options;
 
     workspace_thumbnail_create_entries(workspace_thumbnail, kywc_output, scale);
 
@@ -1683,6 +1704,13 @@ struct thumbnail *thumbnail_create_from_workspace(struct workspace *workspace,
                                                   struct kywc_output *kywc_output, float scale,
                                                   bool single_plane)
 {
+    return thumbnail_create_from_workspace_with_options(
+        workspace, kywc_output, scale, single_plane ? THUMBNAIL_ENABLE_SINGLE_PLANE : 0);
+}
+
+struct thumbnail *thumbnail_create_from_workspace_with_options(
+    struct workspace *workspace, struct kywc_output *kywc_output, float scale, uint32_t options)
+{
     if (!manager) {
         return NULL;
     }
@@ -1693,7 +1721,7 @@ struct thumbnail *thumbnail_create_from_workspace(struct workspace *workspace,
     }
 
     struct workspace_thumbnail *workspace_thumbnail =
-        workspace_thumbnail_get_or_create(workspace, kywc_output, scale, single_plane);
+        workspace_thumbnail_get_or_create(workspace, kywc_output, scale, options);
     if (!workspace_thumbnail) {
         free(thumbnail);
         return NULL;

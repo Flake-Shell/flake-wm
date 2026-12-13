@@ -13,95 +13,82 @@
  *
  * You should have received a copy of the GNU General Public License along
  * with this program. If not, see <https://www.gnu.org/licenses/>.
- * ----------------------------------------------------------------------------
- * This is a imitation of Deepin KWin's window switcher...
  */
 
+#include <limits.h>
+#include <math.h>
+#include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 
 #include <linux/input-event-codes.h>
+#include <wlr/types/wlr_buffer.h>
 #include <wlr/types/wlr_keyboard.h>
 #include <wlr/types/wlr_output.h>
 
 #include <kywc/binding.h>
 
-#include "effect/animator.h"
+#include "input/event.h"
 #include "input/cursor.h"
 #include "input/seat.h"
 #include "output.h"
-#include "scene/animation.h"
+#include "painter.h"
+#include "scene/decoration.h"
 #include "server.h"
-#include "theme.h"
+#include "src/shell/material/theme/theme.h"
 #include "view/workspace.h"
 #include "src/shell/shell_ui.h"
 #include "src/view/view_p.h"
-#include "widget/scaled_buffer.h"
 
-/* From Deepin KWin's theme */
-#define ITEM_ICON_SIZE 128
-#define ITEM_MARGIN 10
-#define CELL_SIZE (ITEM_ICON_SIZE + ITEM_MARGIN * 2)
-#define POPUP_MARGIN 32
-#define POPUP_EXTRA 4
-#define SCREEN_PADDING 70
-#define MIN_ITEMS_EACH_ROW 7
-#define MAX_ROWS 2
-#define POPUP_RADIUS 6
-#define HIGHLIGHT_RADIUS 4
-#define HIGHLIGHT_DURATION 80
-
-struct window_switcher_colors {
-    float background[4];
-    float border[4];
-    float highlight[4];
-};
-
-static const struct window_switcher_colors light_colors = {
-    .background = { 0.30f, 0.30f, 0.30f, 0.30f },
-    .border = { 0.0f, 0.0f, 0.0f, 0.10f },
-    .highlight = { 1.0f / 255.0f, 189.0f / 255.0f, 1.0f, 1.0f },
-};
-
-static const struct window_switcher_colors dark_colors = {
-    .background = { 24.0f / 255.0f * 0.72f, 24.0f / 255.0f * 0.72f, 24.0f / 255.0f * 0.72f,
-                    0.72f },
-    .border = { 0.16f, 0.16f, 0.16f, 0.16f },
-    .highlight = { 1.0f / 255.0f, 189.0f / 255.0f, 1.0f, 1.0f },
+/* Material 3 shape and layout values in compositor logical pixels. */
+enum {
+    POPUP_RADIUS = 28,
+    POPUP_PADDING = 20,
+    POPUP_SHADOW = 24,
+    CARD_RADIUS = 12,
+    CARD_GAP = 12,
+    CARD_MIN_SIZE = 108,
+    CARD_MAX_SIZE = 152,
+    ICON_MAX_SIZE = 128,
+    ICON_PADDING = 12,
+    FOCUS_WIDTH = 3,
+    MAX_COLUMNS = 7,
+    MAX_ROWS = 2,
+    PAGE_HEIGHT = 24,
 };
 
 struct switcher_item {
-    struct window_switcher* switcher;
-    struct view* view;
-    struct ky_scene_tree* tree;
-    struct ky_scene_rect* hit_area;
-    struct ky_scene_node* icon_node;
-    float scale;
-    int icon_size;
+    struct window_switcher *switcher;
+    struct view *view;
+    struct ky_scene_tree *tree;
+    struct ky_scene_rect *focus;
+    struct ky_scene_rect *card;
+    struct ky_scene_buffer *icon;
     int index;
+    bool hovered;
+    bool pressed;
 
     struct wl_listener view_unmap;
+    struct wl_listener view_app_id;
 };
 
 struct window_switcher {
-    struct ky_scene_tree* tree;
-    struct ky_scene_rect* background;
-    struct ky_scene_rect* inner_background;
-    struct ky_scene_rect* highlight;
+    struct ky_scene_tree *tree;
+    struct ky_scene_decoration *panel;
+    struct ky_scene_buffer *page_label;
 
-    struct switcher_item** items;
+    struct switcher_item **items;
     size_t item_count;
     size_t item_capacity;
     int current;
+    int page_start;
+    int page_size;
     int columns;
-    int rows;
-    int cell_size;
+    int card_size;
     int width;
-    int height;
     bool enabled;
 
-    const struct window_switcher_colors* colors;
-    struct output* output;
-
+    struct output *output;
     struct seat_pointer_grab pointer_grab;
     struct seat_keyboard_grab keyboard_grab;
     struct seat_touch_grab touch_grab;
@@ -111,19 +98,22 @@ struct window_switcher {
     struct wl_listener server_destroy;
 };
 
-static struct window_switcher* switcher;
+static struct window_switcher *switcher;
 
 static void window_switcher_set_enabled(bool enabled);
+static void update_item_colors(struct switcher_item *item);
+static void show_page(int start);
+static void update_page_label(void);
 
 static bool ensure_item_capacity(size_t count) {
     if (count <= switcher->item_capacity) {
         return true;
     }
 
-    size_t capacity = switcher->item_capacity ? switcher->item_capacity * 2 : 16;
-    while (capacity < count) {
-        capacity *= 2;
+    if (count > INT_MAX || count > SIZE_MAX / sizeof(*switcher->items) / 2) {
+        return false;
     }
+    size_t capacity = switcher->item_capacity ? switcher->item_capacity * 2 : 16;
 
     struct switcher_item** items = realloc(switcher->items, capacity * sizeof(*items));
     if (!items) {
@@ -145,31 +135,51 @@ static struct ky_scene_node* switcher_get_root(void* data) {
     return &window_switcher->tree->node;
 }
 
-static bool item_hover(struct seat* seat, struct ky_scene_node* node, double x, double y,
-                       uint32_t time, bool first, bool hold, void* data) {
+static bool item_hover(struct seat *seat, struct ky_scene_node *node, double x, double y,
+                       uint32_t time, bool first, bool hold, void *data) {
+    struct switcher_item *item = data;
+    if (item && !hold && !item->hovered) {
+        item->hovered = true;
+        update_item_colors(item);
+    }
     return false;
 }
 
-static void item_leave(struct seat* seat, struct ky_scene_node* node, bool last, void* data) {}
+static void item_leave(struct seat *seat, struct ky_scene_node *node, bool last, void *data) {
+    struct switcher_item *item = data;
+    if (!item) {
+        return;
+    }
+    struct input_event_node *next = input_event_node_from_node(seat->cursor->hover.node);
+    if (!next || next->data != item) {
+        item->hovered = false;
+        item->pressed = false;
+        update_item_colors(item);
+    }
+}
 
-static void select_index(int index, bool animate) {
-    if (!switcher->item_count) {
+static void select_index(int64_t index) {
+    int count = switcher->item_count;
+    if (!count) {
         return;
     }
 
-    int count = switcher->item_count;
     index %= count;
     if (index < 0) {
         index += count;
     }
+    int previous = switcher->current;
     switcher->current = index;
-
-    int x = POPUP_MARGIN + index % switcher->columns * switcher->cell_size;
-    int y = POPUP_MARGIN + index / switcher->columns * switcher->cell_size;
-    struct animation* animation =
-        animate ? animation_manager_get(ANIMATION_TYPE_EASE_IN_OUT) : NULL;
-    ky_scene_node_set_position_with_animation(&switcher->highlight->node, x, y, animation,
-                                              HIGHLIGHT_DURATION);
+    int start = switcher->current / switcher->page_size * switcher->page_size;
+    if (switcher->page_start != start) {
+        show_page(start);
+    } else {
+        if (previous >= 0) {
+            update_item_colors(switcher->items[previous]);
+        }
+        update_item_colors(switcher->items[index]);
+        update_page_label();
+    }
     output_schedule_frame(switcher->output->wlr_output);
 }
 
@@ -188,14 +198,21 @@ static void activate_current(void) {
 
 static void item_click(struct seat* seat, struct ky_scene_node* node, uint32_t button, bool pressed,
                        uint32_t time, enum click_state state, void* data) {
-    if (button != BTN_LEFT || pressed) {
+    if (button != BTN_LEFT) {
         return;
     }
 
-    struct switcher_item* item = data;
-    select_index(item->index, true);
-    activate_current();
-    window_switcher_set_enabled(false);
+    struct switcher_item *item = data;
+    if (pressed) {
+        item->pressed = true;
+        select_index(item->index);
+        return;
+    }
+    if (item->pressed) {
+        select_index(item->index);
+        activate_current();
+        window_switcher_set_enabled(false);
+    }
 }
 
 static const struct input_event_node_impl item_impl = {
@@ -204,11 +221,7 @@ static const struct input_event_node_impl item_impl = {
     .click = item_click,
 };
 
-static const struct input_event_node_impl switcher_impl = {
-    .hover = item_hover,
-    .leave = item_leave,
-    .click = NULL,
-};
+static const struct input_event_node_impl switcher_impl = { 0 };
 
 static void pointer_grab_cancel(struct seat_pointer_grab* grab) {
     window_switcher_set_enabled(false);
@@ -275,19 +288,24 @@ static bool keyboard_grab_key(struct seat_keyboard_grab* grab, struct keyboard* 
 
     switch (key) {
     case KEY_TAB:
-        select_index(switcher->current + ((modifiers & WLR_MODIFIER_SHIFT) ? -1 : 1), true);
+        select_index(switcher->current + ((modifiers & WLR_MODIFIER_SHIFT) ? -1 : 1));
         break;
     case KEY_LEFT:
-        select_index(switcher->current - 1, true);
+        select_index(switcher->current - 1);
         break;
     case KEY_RIGHT:
-        select_index(switcher->current + 1, true);
+        select_index(switcher->current + 1);
         break;
     case KEY_UP:
-        select_index(switcher->current - switcher->columns, true);
+        select_index(switcher->current - switcher->columns);
         break;
     case KEY_DOWN:
-        select_index(switcher->current + switcher->columns, true);
+        select_index((int64_t)switcher->current + switcher->columns);
+        break;
+    case KEY_ENTER:
+    case KEY_KPENTER:
+        activate_current();
+        window_switcher_set_enabled(false);
         break;
     case KEY_ESC:
         window_switcher_set_enabled(false);
@@ -308,71 +326,108 @@ static const struct seat_keyboard_grab_interface keyboard_grab_impl = {
     .cancel = keyboard_grab_cancel,
 };
 
-static void set_item_icon(struct switcher_item* item, float scale) {
-    item->scale = scale;
-    struct wlr_buffer* buffer =
-        view_get_icon_buffer_by_size(item->view, ITEM_ICON_SIZE, item->scale);
-    if (!buffer) {
+/** Creates a rounded scene rectangle using the same radius at each corner. */
+static struct ky_scene_rect *create_rect(struct ky_scene_tree *parent, int radius) {
+    struct ky_scene_rect *rect = ky_scene_rect_create(parent, 0, 0, (float[4]){ 0 });
+    if (rect) {
+        ky_scene_node_set_radius(&rect->node, (int[4]){ radius, radius, radius, radius });
+    }
+    return rect;
+}
+
+/** Paints a single-line label at the output's buffer scale. */
+static void set_label(struct ky_scene_buffer *node, const char *text, int width, int height,
+                      int font_size, uint32_t argb, enum text_align align, float scale) {
+    if (!text || !*text || width < 2 || height < 1) {
+        ky_scene_buffer_set_buffer(node, NULL);
         return;
     }
-
-    struct ky_scene_buffer* scene_buffer = ky_scene_buffer_from_node(item->icon_node);
-    if (scene_buffer->buffer != buffer) {
-        ky_scene_buffer_set_buffer(scene_buffer, buffer);
+    float foreground[4];
+    material_color_rgba(argb, foreground);
+    struct draw_info info = {
+        .width = width, .height = height, .scale = scale,
+        .text = text, .font = "sans-serif", .font_size = font_size, .font_rgba = foreground,
+        .align = align, .text_padding_left = 1,
+    };
+    struct wlr_buffer *buffer = painter_draw_buffer(&info);
+    ky_scene_buffer_set_buffer(node, buffer);
+    ky_scene_buffer_set_dest_size(node, width, height);
+    if (buffer) {
+        wlr_buffer_drop(buffer);
     }
-    ky_scene_buffer_set_dest_size(scene_buffer, item->icon_size, item->icon_size);
 }
 
-static void update_item_icon(struct ky_scene_buffer* buffer, float scale, void* data) {
-    set_item_icon(data, scale);
+static void update_item_icon(struct switcher_item *item) {
+    int card_size = item->switcher->card_size;
+    int size = fmax(1, fmin(ICON_MAX_SIZE, card_size - 2 * ICON_PADDING));
+    float scale = item->switcher->output->base.state.scale;
+    struct wlr_buffer *buffer = view_get_icon_buffer_by_size(item->view, size, scale);
+    ky_scene_buffer_set_buffer(item->icon, buffer);
+    if (buffer) {
+        int inset = (card_size - size) / 2;
+        ky_scene_buffer_set_dest_size(item->icon, size, size);
+        ky_scene_node_set_position(&item->icon->node, inset, inset);
+    }
 }
 
-static void destroy_item_icon(struct ky_scene_buffer* buffer, void* data) {
-    /* Icon buffers are owned by the theme manager or the view. */
+static void update_item_colors(struct switcher_item *item) {
+    if (!item->tree) {
+        return;
+    }
+    const struct material_palette *palette = material_theme_palette();
+    bool selected = item->index == switcher->current;
+    float card[4], foreground[4], focus[4];
+    material_color_rgba(selected ? palette->secondary_container : palette->surface_container_highest,
+                        card);
+    material_color_rgba(selected ? palette->on_secondary_container : palette->on_surface,
+                        foreground);
+    material_color_rgba(palette->secondary, focus);
+
+    float opacity = item->pressed ? 0.10f : item->hovered ? 0.08f : 0.0f;
+    for (int i = 0; i < 3; i++) {
+        card[i] += (foreground[i] - card[i]) * opacity;
+    }
+    ky_scene_rect_set_color(item->focus, focus);
+    ky_scene_node_set_enabled(&item->focus->node, selected);
+    ky_scene_rect_set_color(item->card, card);
 }
 
-static void handle_item_view_unmap(struct wl_listener* listener, void* data) {
+static void handle_item_app_id(struct wl_listener *listener, void *data) {
+    struct switcher_item *item = wl_container_of(listener, item, view_app_id);
+    if (item->tree) {
+        update_item_icon(item);
+    }
+}
+
+static void handle_item_view_unmap(struct wl_listener *listener, void *data) {
     window_switcher_set_enabled(false);
 }
 
-static bool add_item(struct view* view) {
+static bool add_item(struct view *view) {
     if (!ensure_item_capacity(switcher->item_count + 1)) {
         return false;
     }
 
-    struct switcher_item* item = calloc(1, sizeof(*item));
+    struct switcher_item *item = calloc(1, sizeof(*item));
     if (!item) {
         return false;
     }
-
     item->switcher = switcher;
     item->view = view;
     item->index = switcher->item_count;
-    item->scale = switcher->output->base.state.scale;
-    item->icon_size = ITEM_ICON_SIZE;
-    item->tree = ky_scene_tree_create(switcher->tree);
-    item->hit_area = ky_scene_rect_create(item->tree, switcher->cell_size, switcher->cell_size,
-                                          (float[4]){ 0.0f, 0.0f, 0.0f, 0.0f });
-    input_event_node_create(&item->tree->node, &item_impl, item_get_root, NULL, item);
-
-    struct ky_scene_buffer* icon =
-        scaled_buffer_create(item->tree, item->scale, update_item_icon, destroy_item_icon, item);
-    item->icon_node = &icon->node;
-    ky_scene_node_set_position(item->icon_node, ITEM_MARGIN, ITEM_MARGIN);
-    set_item_icon(item, item->scale);
-
     item->view_unmap.notify = handle_item_view_unmap;
+    item->view_app_id.notify = handle_item_app_id;
     wl_signal_add(&view->base.events.unmap, &item->view_unmap);
-
+    wl_signal_add(&view->base.events.app_id, &item->view_app_id);
     switcher->items[switcher->item_count++] = item;
     return true;
 }
 
 static bool collect_items(void) {
-    struct workspace* workspace = workspace_manager_get_current();
-    struct view_proxy* proxy;
+    struct workspace *workspace = workspace_manager_get_current();
+    struct view_proxy *proxy;
     wl_list_for_each(proxy, &workspace->view_proxies, workspace_link) {
-        struct view* view = proxy->view;
+        struct view *view = proxy->view;
         if (!view->base.mapped || view->base.role != KYWC_VIEW_ROLE_NORMAL ||
             view->base.skip_switcher || !view_is_activatable(view)) {
             continue;
@@ -384,94 +439,105 @@ static bool collect_items(void) {
     return switcher->item_count > 0;
 }
 
+/** Arranges icons in up to two rows and keeps the popup within the active output. */
 static void calculate_layout(void) {
-    const struct kywc_box* screen = &switcher->output->geometry;
-    int max_width = screen->width - SCREEN_PADDING * 2;
-    int popup_spacing = POPUP_MARGIN * 2 + POPUP_EXTRA;
-    if (max_width < popup_spacing + 1) {
-        max_width = popup_spacing + 1;
-    }
-    int max_columns = (max_width - popup_spacing) / CELL_SIZE;
-    if (max_columns < 1) {
-        max_columns = 1;
-    }
+    const struct kywc_box *screen = &switcher->output->geometry;
+    int available_width = fmax(1, screen->width - 4 * POPUP_PADDING);
+    int available_height = fmax(1, screen->height - 4 * POPUP_PADDING);
+    int columns = (available_width + CARD_GAP) / (CARD_MIN_SIZE + CARD_GAP);
+    columns = fmax(1, fmin(MAX_COLUMNS, columns));
+    switcher->columns = fmin(columns, switcher->item_count);
 
-    int columns = max_columns;
-    int cell_size = CELL_SIZE;
-    bool scale_items = false;
-    if (columns < MIN_ITEMS_EACH_ROW && (int)switcher->item_count > columns) {
-        scale_items = true;
-        columns =
-            switcher->item_count < MIN_ITEMS_EACH_ROW ? switcher->item_count : MIN_ITEMS_EACH_ROW;
-    }
-    if (columns * MAX_ROWS < (int)switcher->item_count) {
-        columns = (switcher->item_count + MAX_ROWS - 1) / MAX_ROWS;
-        scale_items = true;
-    }
-    if (columns > (int)switcher->item_count) {
-        columns = switcher->item_count;
-    }
-    if (scale_items) {
-        cell_size = (max_width - POPUP_MARGIN * 2) / columns;
-    }
-    if (cell_size < 1) {
-        cell_size = 1;
-    }
+    int rows = switcher->item_count > (size_t)switcher->columns ? MAX_ROWS : 1;
+    switcher->page_size = switcher->columns * rows;
+    int page_height = switcher->item_count > (size_t)switcher->page_size ? PAGE_HEIGHT : 0;
+    int gap_width = (switcher->columns - 1) * CARD_GAP;
+    int gap_height = (rows - 1) * CARD_GAP;
+    int fit_width = (available_width - gap_width) / switcher->columns;
+    int fit_height = (available_height - gap_height - page_height) / rows;
+    switcher->card_size = fmax(1, fmin(CARD_MAX_SIZE, fmin(fit_width, fit_height)));
 
-    switcher->columns = columns;
-    switcher->rows = (switcher->item_count + columns - 1) / columns;
-    int max_height = screen->height * 0.7f;
-    int max_cell_height = (max_height - popup_spacing) / switcher->rows;
-    if (max_cell_height > 0 && cell_size > max_cell_height) {
-        cell_size = max_cell_height;
-    }
-    switcher->cell_size = cell_size;
-    switcher->width = cell_size * columns + popup_spacing;
-    if (switcher->width > max_width) {
-        switcher->width = max_width;
-    }
-    switcher->height = cell_size * switcher->rows + popup_spacing;
+    switcher->width = switcher->card_size * switcher->columns + gap_width + 2 * POPUP_PADDING;
+    int grid_height = switcher->card_size * rows + gap_height;
+    int height = grid_height + page_height + 2 * POPUP_PADDING;
+    ky_scene_decoration_set_surface_size(switcher->panel, switcher->width, height);
+    ky_scene_node_set_position(&switcher->tree->node,
+                               screen->x + (screen->width - switcher->width) / 2,
+                               screen->y + (screen->height - height) / 2);
+    ky_scene_node_set_position(&switcher->page_label->node, POPUP_PADDING,
+                               POPUP_PADDING + grid_height + 4);
 }
 
-static void apply_layout(void) {
-    struct kywc_box* screen = &switcher->output->geometry;
-    int x = screen->x + (screen->width - switcher->width) / 2;
-    int y = screen->y + (screen->height - switcher->height) / 2;
-
-    ky_scene_rect_set_size(switcher->background, switcher->width, switcher->height);
-    ky_scene_rect_set_size(switcher->inner_background, switcher->width - 2, switcher->height - 2);
-    ky_scene_rect_set_size(switcher->highlight, switcher->cell_size, switcher->cell_size);
-    ky_scene_node_set_position(&switcher->inner_background->node, 1, 1);
-    ky_scene_node_set_position(&switcher->tree->node, x, y);
-
-    int icon_size = switcher->cell_size - ITEM_MARGIN * 2;
-    if (icon_size > ITEM_ICON_SIZE) {
-        icon_size = ITEM_ICON_SIZE;
+static void hide_card(struct switcher_item *item) {
+    if (!item->tree) {
+        return;
     }
-    if (icon_size < 1) {
-        icon_size = 1;
+    struct ky_scene_tree *tree = item->tree;
+    item->tree = NULL;
+    ky_scene_node_destroy(&tree->node);
+    item->hovered = false;
+    item->pressed = false;
+}
+
+/** Creates the visible grid cell and centers its existing application icon. */
+static void show_card(struct switcher_item *item, int slot) {
+    item->tree = ky_scene_tree_create(switcher->tree);
+    if (!item->tree) {
+        return;
+    }
+    item->focus = create_rect(item->tree, CARD_RADIUS + FOCUS_WIDTH);
+    item->card = create_rect(item->tree, CARD_RADIUS);
+    item->icon = ky_scene_buffer_create(item->tree, NULL);
+    if (!item->focus || !item->card || !item->icon ||
+        !input_event_node_create(&item->tree->node, &item_impl, item_get_root, NULL, item)) {
+        hide_card(item);
+        return;
     }
 
-    for (size_t i = 0; i < switcher->item_count; i++) {
-        struct switcher_item* item = switcher->items[i];
-        int item_x = POPUP_MARGIN + i % switcher->columns * switcher->cell_size;
-        int item_y = POPUP_MARGIN + i / switcher->columns * switcher->cell_size;
-        int icon_offset = (switcher->cell_size - icon_size) / 2;
+    int size = switcher->card_size;
+    int stride = size + CARD_GAP;
+    int x = POPUP_PADDING + slot % switcher->columns * stride;
+    int y = POPUP_PADDING + slot / switcher->columns * stride;
+    ky_scene_node_set_position(&item->tree->node, x, y);
+    ky_scene_rect_set_size(item->focus, size + 2 * FOCUS_WIDTH, size + 2 * FOCUS_WIDTH);
+    ky_scene_node_set_position(&item->focus->node, -FOCUS_WIDTH, -FOCUS_WIDTH);
+    ky_scene_rect_set_size(item->card, size, size);
 
-        item->icon_size = icon_size;
-        ky_scene_node_set_position(&item->tree->node, item_x, item_y);
-        ky_scene_rect_set_size(item->hit_area, switcher->cell_size, switcher->cell_size);
-        ky_scene_node_set_position(item->icon_node, icon_offset, icon_offset);
-        ky_scene_buffer_set_dest_size(ky_scene_buffer_from_node(item->icon_node), icon_size,
-                                      icon_size);
+    update_item_icon(item);
+    update_item_colors(item);
+}
+
+static void update_page_label(void) {
+    char text[32] = "";
+    if (switcher->item_count > (size_t)switcher->page_size) {
+        snprintf(text, sizeof(text), "%d / %zu", switcher->current + 1, switcher->item_count);
     }
+    set_label(switcher->page_label, text, switcher->width - 2 * POPUP_PADDING, PAGE_HEIGHT,
+              10, material_theme_palette()->on_surface_variant, TEXT_ALIGN_CENTER,
+              switcher->output->base.state.scale);
+}
+
+static void show_page(int start) {
+    if (switcher->page_start >= 0) {
+        size_t end = (size_t)switcher->page_start + switcher->page_size;
+        for (size_t i = switcher->page_start; i < end && i < switcher->item_count; i++) {
+            hide_card(switcher->items[i]);
+        }
+    }
+    switcher->page_start = start;
+    size_t end = (size_t)start + switcher->page_size;
+    for (size_t i = start; i < end && i < switcher->item_count; i++) {
+        show_card(switcher->items[i], i - start);
+    }
+    update_page_label();
 }
 
 static void destroy_items(void) {
     for (size_t i = 0; i < switcher->item_count; i++) {
-        struct switcher_item* item = switcher->items[i];
+        struct switcher_item *item = switcher->items[i];
         wl_list_remove(&item->view_unmap.link);
-        ky_scene_node_destroy(&item->tree->node);
+        wl_list_remove(&item->view_app_id.link);
+        hide_card(item);
         free(item);
     }
     switcher->item_count = 0;
@@ -483,19 +549,17 @@ static void handle_output_destroy(struct wl_listener* listener, void* data) {
 
 static bool show_switcher(int direction) {
     switcher->output = input_current_output(input_manager_get_default_seat());
-    switcher->cell_size = CELL_SIZE;
     if (!switcher->output || !collect_items()) {
         destroy_items();
+        switcher->output = NULL;
         return false;
     }
 
     calculate_layout();
-    apply_layout();
     switcher->output_destroy.notify = handle_output_destroy;
     wl_signal_add(&switcher->output->base.events.destroy, &switcher->output_destroy);
+    select_index(direction < 0 ? (int)switcher->item_count - 1 : (switcher->item_count > 1 ? 1 : 0));
     ky_scene_node_set_enabled(&switcher->tree->node, true);
-    select_index(direction < 0 ? (int)switcher->item_count - 1 : (switcher->item_count > 1 ? 1 : 0),
-                 false);
     return true;
 }
 
@@ -505,6 +569,8 @@ static void hide_switcher(void) {
     wl_list_init(&switcher->output_destroy.link);
     destroy_items();
     switcher->current = -1;
+    switcher->page_start = -1;
+    ky_scene_buffer_set_buffer(switcher->page_label, NULL);
     switcher->output = NULL;
 }
 
@@ -531,7 +597,7 @@ static void window_switcher_set_enabled(bool enabled) {
 static void shortcut_action(struct key_binding* binding, void* data) {
     int direction = *(int*)data;
     if (switcher->enabled) {
-        select_index(switcher->current + direction, true);
+        select_index(switcher->current + direction);
         return;
     }
 
@@ -556,18 +622,30 @@ static void register_shortcut(const char* keybind, int* direction) {
 }
 
 static void apply_colors(void) {
-    ky_scene_rect_set_color(switcher->background, switcher->colors->border);
-    ky_scene_rect_set_color(switcher->inner_background, switcher->colors->background);
-    ky_scene_rect_set_color(switcher->highlight, switcher->colors->highlight);
+    const struct material_palette *palette = material_theme_palette();
+    float surface[4], shadow[4];
+    material_color_rgba(palette->surface_container, surface);
+    material_color_rgba(palette->shadow, shadow);
+    shadow[3] = 0.28f;
+    for (int i = 0; i < 3; i++) {
+        shadow[i] *= shadow[3];
+    }
+    ky_scene_decoration_set_surface_color(switcher->panel, surface);
+    ky_scene_decoration_set_margin_color(switcher->panel, (float[4]){ 0 },
+                                         (float[4]){ 0 }, shadow);
 }
 
-static void handle_theme_update(struct wl_listener* listener, void* data) {
-    struct theme_update_event* event = data;
-    if (!(event->update_mask & THEME_UPDATE_MASK_TYPE)) {
-        return;
-    }
-    switcher->colors = event->theme_type == THEME_TYPE_DARK ? &dark_colors : &light_colors;
+static void handle_theme_update(struct wl_listener *listener, void *data) {
     apply_colors();
+    if (switcher->enabled) {
+        for (size_t i = 0; i < switcher->item_count; i++) {
+            struct switcher_item *item = switcher->items[i];
+            if (item->tree) {
+                update_item_colors(item);
+            }
+        }
+        update_page_label();
+    }
 }
 
 static void handle_server_destroy(struct wl_listener* listener, void* data) {
@@ -593,31 +671,31 @@ bool material_window_switcher_create(struct view_manager* view_manager) {
 
     struct view_layer* layer = view_manager_get_layer(LAYER_SWITCHER, false);
     switcher->tree = ky_scene_tree_create(layer->tree);
+    if (!switcher->tree) {
+        free(switcher);
+        switcher = NULL;
+        return false;
+    }
     ky_scene_node_set_enabled(&switcher->tree->node, false);
     wl_list_init(&switcher->output_destroy.link);
-    input_event_node_create(&switcher->tree->node, &switcher_impl, switcher_get_root, NULL,
-                            switcher);
     switcher->current = -1;
+    switcher->page_start = -1;
+    switcher->panel = ky_scene_decoration_create(switcher->tree);
+    switcher->page_label = ky_scene_buffer_create(switcher->tree, NULL);
+    if (!switcher->panel || !switcher->page_label ||
+        !input_event_node_create(&switcher->tree->node, &switcher_impl, switcher_get_root,
+                                 NULL, switcher)) {
+        ky_scene_node_destroy(&switcher->tree->node);
+        free(switcher);
+        switcher = NULL;
+        return false;
+    }
 
-    switcher->colors =
-        theme_manager_get_theme()->type == THEME_TYPE_DARK ? &dark_colors : &light_colors;
-    switcher->background = ky_scene_rect_create(switcher->tree, 0, 0, switcher->colors->border);
-    switcher->inner_background =
-        ky_scene_rect_create(switcher->tree, 0, 0, switcher->colors->background);
-    switcher->highlight = ky_scene_rect_create(switcher->tree, 0, 0, switcher->colors->highlight);
-
-    int popup_radius[4] = { POPUP_RADIUS, POPUP_RADIUS, POPUP_RADIUS, POPUP_RADIUS };
-    int highlight_radius[4] = { HIGHLIGHT_RADIUS, HIGHLIGHT_RADIUS, HIGHLIGHT_RADIUS,
-                                HIGHLIGHT_RADIUS };
-    ky_scene_node_set_radius(&switcher->background->node, popup_radius);
-    ky_scene_node_set_radius(&switcher->inner_background->node, popup_radius);
-    ky_scene_node_set_radius(&switcher->highlight->node, highlight_radius);
-
-    pixman_region32_t blur_region;
-    pixman_region32_init(&blur_region);
-    ky_scene_node_set_blur_region(&switcher->inner_background->node, &blur_region);
-    ky_scene_node_set_blur_level(&switcher->inner_background->node, 3, 4.0f);
-    pixman_region32_fini(&blur_region);
+    ky_scene_decoration_set_margin(switcher->panel, 0, 0, POPUP_SHADOW, 0, 5);
+    ky_scene_decoration_set_shadow_mask(switcher->panel, SHADOW_MASK_ALL);
+    ky_scene_decoration_set_round_corner_radius(switcher->panel,
+        (int[4]){ POPUP_RADIUS, POPUP_RADIUS, POPUP_RADIUS, POPUP_RADIUS });
+    apply_colors();
 
     switcher->pointer_grab = (struct seat_pointer_grab){
         .interface = &pointer_grab_impl,
@@ -633,7 +711,8 @@ bool material_window_switcher_create(struct view_manager* view_manager) {
     };
 
     switcher->theme_update.notify = handle_theme_update;
-    theme_manager_add_update_listener(&switcher->theme_update);
+    wl_list_init(&switcher->theme_update.link);
+    material_theme_add_update_listener(&switcher->theme_update);
     switcher->server_destroy.notify = handle_server_destroy;
     server_add_destroy_listener(view_manager->server, &switcher->server_destroy);
 

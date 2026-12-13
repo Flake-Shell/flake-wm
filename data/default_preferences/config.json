@@ -8,6 +8,9 @@
         "variant": "tonal-spot",
         "mode": "auto"
     },
+    "security": {
+        "preview_excluded_app_ids": []
+    },
     "outputs": {},
     "layouts": {},
     "Inputs": {},

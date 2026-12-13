@@ -575,6 +575,14 @@ target_include_directories(material-symbol-tint-test PRIVATE
 target_link_libraries(material-symbol-tint-test PRIVATE Wlroots::wlroots PkgConfig::WLCOM_DEPS)
 add_test(NAME material-symbol-tint COMMAND material-symbol-tint-test)
 
+add_executable(painter-jpeg-test
+  "${PROJECT_SOURCE_DIR}/tests/painter-jpeg.c"
+  painter/image.c util/file.c util/hash_table.c util/string.c)
+target_include_directories(painter-jpeg-test PRIVATE
+  "${PROJECT_SOURCE_DIR}" "${PROJECT_SOURCE_DIR}/include")
+target_link_libraries(painter-jpeg-test PRIVATE Wlroots::wlroots PkgConfig::WLCOM_DEPS)
+add_test(NAME painter-jpeg COMMAND painter-jpeg-test)
+
 add_test(NAME material-shell-option COMMAND flakewm --use-material-shell --version)
 
 target_sources(flakewm PRIVATE

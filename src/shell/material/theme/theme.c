@@ -297,7 +297,7 @@ bool material_theme_add_update_listener(struct wl_listener *listener)
     return true;
 }
 
-void material_color_rgba(uint32_t argb, float rgba[static 4])
+void material_color_rgba(uint32_t argb, float rgba[4])
 {
     rgba[0] = ((argb >> 16) & 0xff) / 255.0f;
     rgba[1] = ((argb >> 8) & 0xff) / 255.0f;

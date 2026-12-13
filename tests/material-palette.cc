@@ -50,8 +50,12 @@ int main() {
           Contrast(palette->on_surface_variant,
                    palette->surface_container_low) < 4.5 ||
           Contrast(palette->on_secondary_container,
-                   palette->secondary_container) < 4.5) {
-        std::fprintf(stderr, "Insufficient SSD contrast for %s\n", variant);
+                   palette->secondary_container) < 4.5 ||
+          Contrast(palette->on_surface, palette->surface_container_highest) <
+              4.5 ||
+          Contrast(palette->secondary, palette->surface_container) < 3.0) {
+        std::fprintf(stderr, "Insufficient Material Shell contrast for %s\n",
+                     variant);
         return 1;
       }
     }

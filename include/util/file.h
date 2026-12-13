@@ -16,6 +16,10 @@ const char *file_get_xdg_pictures_dir(void);
 /* delim used in strtok_r, needle used in strstr */
 struct file *file_open(const char *name, const char *delim, const char *needle);
 
+/* Open only a regular file that fits in max_size bytes. */
+struct file *file_open_bounded(const char *name, const char *delim, const char *needle,
+                               size_t max_size);
+
 void file_close(struct file *file);
 
 char *file_get_data(struct file *file, size_t *size);

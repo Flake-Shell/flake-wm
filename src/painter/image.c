@@ -4,6 +4,8 @@
 
 #define _POSIX_C_SOURCE 200809L
 #include <fcntl.h>
+#include <setjmp.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -18,60 +20,117 @@
 #include "util/file.h"
 #include "util/hash_table.h"
 
+/* Allow 8K wallpapers while bounding file and decoded pixel storage. */
+#define MAX_IMAGE_FILE_BYTES (64u * 1024 * 1024)
+#define MAX_JPEG_DECODE_BYTES (128u * 1024 * 1024)
+
+struct jpeg_decoder {
+    struct jpeg_decompress_struct jpg;
+    struct jpeg_error_mgr errors;
+    jmp_buf on_error;
+    uint8_t *pixels;
+};
+
+static void jpeg_decode_error(j_common_ptr jpeg)
+{
+    struct jpeg_decoder *decoder = jpeg->client_data;
+    longjmp(decoder->on_error, 1);
+}
+
+static bool jpeg_decode(struct jpeg_decoder *decoder, const uint8_t *data, size_t size)
+{
+    struct jpeg_decompress_struct *jpg = &decoder->jpg;
+    jpeg_create_decompress(jpg);
+    jpg->mem->max_memory_to_use = MAX_JPEG_DECODE_BYTES;
+    jpeg_mem_src(jpg, data, size);
+    if (jpeg_read_header(jpg, TRUE) != JPEG_HEADER_OK) {
+        return false;
+    }
+
+    bool cmyk = jpg->jpeg_color_space == JCS_CMYK || jpg->jpeg_color_space == JCS_YCCK;
+    if (cmyk) {
+        jpg->out_color_space = JCS_CMYK;
+    } else if (jpg->jpeg_color_space == JCS_GRAYSCALE || jpg->jpeg_color_space == JCS_RGB ||
+               jpg->jpeg_color_space == JCS_YCbCr) {
+        /* libjpeg chooses its output conversion when decompression starts. */
+#ifdef LIBJPEG_TURBO_VERSION
+        jpg->out_color_space = JCS_EXT_BGRA;
+#else
+        jpg->out_color_space = JCS_RGB;
+#endif
+    } else {
+        return false;
+    }
+    jpeg_calc_output_dimensions(jpg);
+    const size_t max_pixels = MAX_JPEG_DECODE_BYTES / sizeof(uint32_t);
+    if (!jpg->output_width || !jpg->output_height ||
+        jpg->output_height > max_pixels / jpg->output_width) {
+        return false;
+    }
+    if (!jpeg_start_decompress(jpg)) {
+        return false;
+    }
+
+    size_t stride = (size_t)jpg->output_width * sizeof(uint32_t);
+    decoder->pixels = malloc(stride * jpg->output_height);
+    if (!decoder->pixels) {
+        return false;
+    }
+
+    while (jpg->output_scanline < jpg->output_height) {
+        uint8_t *line = decoder->pixels + (size_t)jpg->output_scanline * stride;
+        if (jpeg_read_scanlines(jpg, &line, 1) != 1) {
+            return false;
+        }
+
+        uint32_t *pixel = (uint32_t *)line;
+        if (cmyk) {
+            for (size_t x = 0; x < jpg->output_width; ++x) {
+                const uint8_t *src = line + x * 4;
+                /* Adobe-marked CMYK stores the inverse of each ink value. */
+                unsigned int k = jpg->saw_Adobe_marker ? src[3] : 255 - src[3];
+                unsigned int r = jpg->saw_Adobe_marker ? src[0] : 255 - src[0];
+                unsigned int g = jpg->saw_Adobe_marker ? src[1] : 255 - src[1];
+                unsigned int b = jpg->saw_Adobe_marker ? src[2] : 255 - src[2];
+                pixel[x] = 0xff000000u | ((r * k + 127) / 255) << 16 |
+                           ((g * k + 127) / 255) << 8 | ((b * k + 127) / 255);
+            }
+        } else if (jpg->output_components == 3) {
+            for (size_t x = jpg->output_width; x-- > 0;) {
+                const uint8_t *src = line + x * 3;
+                pixel[x] = 0xff000000u | (uint32_t)src[0] << 16 | (uint32_t)src[1] << 8 |
+                           (uint32_t)src[2];
+            }
+        }
+    }
+
+    return jpeg_finish_decompress(jpg);
+}
+
 static uint8_t *do_decode_jpeg(const uint8_t *data, size_t size, int *width, int *height)
 {
-    struct jpeg_decompress_struct jpg;
-    struct jpeg_error_mgr err;
-    jpg.err = jpeg_std_error(&err);
-
-    jpeg_create_decompress(&jpg);
-    jpeg_mem_src(&jpg, data, size);
-    jpeg_read_header(&jpg, TRUE);
-
-    jpeg_start_decompress(&jpg);
-#ifdef LIBJPEG_TURBO_VERSION
-    jpg.out_color_space = JCS_EXT_BGRA;
-#endif // LIBJPEG_TURBO_VERSION
-
-    uint32_t *buffer = malloc(jpg.output_width * jpg.output_height * 4);
-    if (!buffer) {
-        jpeg_destroy_decompress(&jpg);
+    /* Keep state that changes during decoding off the stack across longjmp. */
+    struct jpeg_decoder *decoder = calloc(1, sizeof(*decoder));
+    if (!decoder) {
         return NULL;
     }
-
-    while (jpg.output_scanline < jpg.output_height) {
-        uint8_t *line = (uint8_t *)&buffer[jpg.output_scanline * jpg.output_width];
-        jpeg_read_scanlines(&jpg, &line, 1);
-
-        // convert grayscale to argb
-        if (jpg.out_color_components == 1) {
-            uint32_t *pixel = (uint32_t *)line;
-            for (int x = jpg.output_width - 1; x >= 0; --x) {
-                const uint8_t src = *(line + x);
-                pixel[x] = ((uint32_t)0xff << 24) | (uint32_t)src << 16 | (uint32_t)src << 8 | src;
-            }
+    decoder->jpg.err = jpeg_std_error(&decoder->errors);
+    decoder->errors.error_exit = jpeg_decode_error;
+    decoder->jpg.client_data = decoder;
+    if (setjmp(decoder->on_error) == 0) {
+        if (jpeg_decode(decoder, data, size)) {
+            *width = decoder->jpg.output_width;
+            *height = decoder->jpg.output_height;
+            uint8_t *pixels = decoder->pixels;
+            jpeg_destroy_decompress(&decoder->jpg);
+            free(decoder);
+            return pixels;
         }
-
-#ifndef LIBJPEG_TURBO_VERSION
-        //  convert rgb to argb
-        if (jpg.out_color_components == 3) {
-            uint32_t *pixel = (uint32_t *)line;
-            for (int x = jpg.output_width - 1; x >= 0; --x) {
-                const uint8_t *src = line + x * 3;
-                pixel[x] = ((uint32_t)0xff << 24) | (uint32_t)src[0] << 16 | (uint32_t)src[1] << 8 |
-                           src[2];
-            }
-        }
-#endif // LIBJPEG_TURBO_VERSION
     }
-
-    jpeg_finish_decompress(&jpg);
-    jpeg_destroy_decompress(&jpg);
-
-    *width = jpg.output_width;
-    *height = jpg.output_height;
-
-    return (uint8_t *)buffer;
+    jpeg_destroy_decompress(&decoder->jpg);
+    free(decoder->pixels);
+    free(decoder);
+    return NULL;
 }
 
 // PNG memory reader
@@ -437,7 +496,7 @@ static uint8_t *do_decode_xpm(struct file *file, int *width, int *height)
 
 uint8_t *image_read_from_file(const char *filename, int *width, int *height)
 {
-    struct file *file = file_open(filename, "\n", NULL);
+    struct file *file = file_open_bounded(filename, "\n", NULL, MAX_IMAGE_FILE_BYTES);
     if (!file) {
         return NULL;
     }

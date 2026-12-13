@@ -170,6 +170,8 @@ struct view {
     bool use_slide;
     /* map without being activated and focused, like X11 utility windows */
     bool no_focus_on_map;
+    /* Keep a configured preview exclusion for the lifetime of the view. */
+    bool preview_excluded;
 };
 
 struct view_impl {

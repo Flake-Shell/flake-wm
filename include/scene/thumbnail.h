@@ -28,6 +28,8 @@ enum thumbnail_option {
     THUMBNAIL_ENABLE_SINGLE_PLANE = 1 << 3,
     /* enable security check */
     THUMBNAIL_ENABLE_SECURITY = 1 << 4,
+    /* Respect the configured application exclusions in a local overview. */
+    THUMBNAIL_FILTER_PREVIEW = 1 << 5,
 };
 
 bool thumbnail_manager_create(struct server *server);
@@ -39,6 +41,9 @@ struct thumbnail *thumbnail_create_from_view(struct view *view, uint32_t option,
 struct thumbnail *thumbnail_create_from_workspace(struct workspace *workspace,
                                                   struct kywc_output *output, float scale,
                                                   bool single_plane);
+
+struct thumbnail *thumbnail_create_from_workspace_with_options(
+    struct workspace *workspace, struct kywc_output *output, float scale, uint32_t options);
 
 struct thumbnail *thumbnail_create_from_workspace_scene(struct workspace *workspace,
                                                         struct kywc_output *output,

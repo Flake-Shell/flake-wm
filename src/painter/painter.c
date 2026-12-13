@@ -133,13 +133,19 @@ struct wlr_buffer *painter_draw_buffer(struct draw_info *info)
             return NULL;
         }
     }
-    if (width == 0 || height == 0) {
+    if (width <= 0 || height <= 0) {
+        if (!info->pixel.data) {
+            free(data);
+        }
         return NULL;
     }
 
     struct painter_buffer *buffer =
         painter_buffer_create(width, height, info->width, info->height, info->scale, data);
     if (!buffer) {
+        if (!info->pixel.data) {
+            free(data);
+        }
         return NULL;
     }
 

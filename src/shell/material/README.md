@@ -12,8 +12,8 @@ Both shells use the same shortcuts. Alt+Tab uses the
 native C implementation. The optional QML package is available as a reference
 and uses the [KWin shim](../gxde/kwin_shim).
 
-The workspace switcher loads its own button assets. Present Windows also
-serves the existing D-Bus and drag-and-drop portal entry points in this mode.
+Present Windows also serves the existing D-Bus and drag-and-drop portal
+entry points in this mode.
 
 ## Window decorations
 
@@ -25,8 +25,34 @@ Window controls and menu actions use dynamically tinted
 [Material Symbols Rounded](../../../res/README.md#material-symbols-rounded).
 The split layout popup on maximize hover uses tonal cards and palette-based
 hover and press feedback.
-Alt+Tab, the workspace switcher, and
-Present Windows retain their initial appearance.
+Present Windows retains its initial appearance.
+
+## Alt+Tab
+
+The switcher arranges application icons in a centered Material 3 grid.
+The selected tile uses the secondary container color and a keyboard focus
+outline. Alt+Tab and Alt+Shift+Tab cycle through windows, the arrow keys move
+the selection, and releasing Alt or pressing Enter activates it. Escape
+closes the switcher.
+
+## Workspace switcher
+
+Win+Tab or Win+S opens a Material 3 overview. The top tray shows each
+workspace name and its live thumbnail. The active workspace has a tonal
+fill and a visible outline. Click a workspace to activate it, drag the
+cards to reorder them, or drag a window preview onto a workspace to move it.
+The tray includes a button to add a workspace. A workspace's close button
+appears on hover when there is more than one workspace.
+
+To hide an application's window pixels from both the workspace cards and
+the expanded window previews, put its exact application ID in
+`security.preview_excluded_app_ids` in the FlakeWM configuration. Restart
+FlakeWM to reload the policy. An exclusion stays in effect for the lifetime
+of a matched window even if it changes its application ID. The rule applies
+to this overview. Applications still display on the desktop, and this
+setting does not control screenshot or screen-sharing permissions.
+
+## Theme preferences
 
 The session bus name and interface are both
 `cc.charofstring.FlakeWM.MaterialTheme`. The object path is

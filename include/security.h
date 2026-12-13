@@ -11,6 +11,7 @@
 struct server;
 struct output;
 struct ky_scene_node;
+struct view;
 
 struct security_client {
     struct wl_list link;
@@ -38,6 +39,10 @@ bool security_add_global_filter(struct wl_global *global, security_global_filter
 void security_remove_global_filter(struct wl_global *global);
 
 bool security_manager_create(struct server *server);
+
+/* Exclude configured applications from compositor overview previews. */
+bool security_preview_app_excluded(const char *app_id);
+bool security_preview_view_excluded(const struct view *view);
 
 #if 0
 

@@ -4,6 +4,10 @@
 #ifndef SRC_SHELL_MATERIAL_ICONS_ICONS_H_
 #define SRC_SHELL_MATERIAL_ICONS_ICONS_H_
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 enum material_symbol {
     MATERIAL_SYMBOL_CLOSE,
     MATERIAL_SYMBOL_MINIMIZE,
@@ -20,5 +24,9 @@ enum material_symbol {
 
 /// Returns the embedded SVG. The painter uses its alpha channel as a tint mask.
 const char *material_symbol_svg(enum material_symbol symbol);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif  // SRC_SHELL_MATERIAL_ICONS_ICONS_H_

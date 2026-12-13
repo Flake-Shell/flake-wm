@@ -6,6 +6,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -113,14 +114,15 @@ char *file_get_value_copy(struct file *file, const char *key)
     return value ? strdup(value) : NULL;
 }
 
-struct file *file_open(const char *name, const char *delim, const char *needle)
+static struct file *file_open_impl(const char *name, const char *delim, const char *needle,
+                                   size_t max_size, bool regular_only)
 {
     struct file *file = calloc(1, sizeof(*file));
     if (!file) {
         return NULL;
     }
 
-    file->fd = open(name, O_RDONLY);
+    file->fd = open(name, regular_only ? O_RDONLY | O_NONBLOCK : O_RDONLY);
     if (file->fd == -1) {
         free(file);
         return NULL;
@@ -140,7 +142,8 @@ struct file *file_open(const char *name, const char *delim, const char *needle)
      * inotify watchers (e.g. pacman extracting a .desktop in 8 KiB chunks) is
      * page-aligned and the parser runs off the end of the mapping.
      */
-    if (st.st_size <= 0) {
+    if (st.st_size <= 0 || (uintmax_t)st.st_size >= SIZE_MAX ||
+        (regular_only && (!S_ISREG(st.st_mode) || (uintmax_t)st.st_size > max_size))) {
         close(file->fd);
         free(file);
         return NULL;
@@ -185,6 +188,17 @@ struct file *file_open(const char *name, const char *delim, const char *needle)
     }
 
     return file;
+}
+
+struct file *file_open(const char *name, const char *delim, const char *needle)
+{
+    return file_open_impl(name, delim, needle, 0, false);
+}
+
+struct file *file_open_bounded(const char *name, const char *delim, const char *needle,
+                               size_t max_size)
+{
+    return file_open_impl(name, delim, needle, max_size, true);
 }
 
 char *file_get_data(struct file *file, size_t *size)

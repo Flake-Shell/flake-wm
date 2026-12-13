@@ -24,7 +24,9 @@
 
 #include <kywc/log.h>
 
+#include "config.h"
 #include "security.h"
+#include "src/view/view_p.h"
 #include "server.h"
 
 struct security_global_filter {
@@ -35,6 +37,7 @@ struct security_global_filter {
 };
 
 struct security_manager {
+    json_object *preview_excluded_app_ids;
     /* wp_security_context_v1, tags clients spawned by sandbox engines */
     struct wlr_security_context_manager_v1 *security_context;
     struct wl_list clients;
@@ -413,8 +416,48 @@ static void handle_server_destroy(struct wl_listener *listener, void *data)
         free(filter);
     }
     wl_list_remove(&manager->server_destroy.link);
+    json_object_put(manager->preview_excluded_app_ids);
     free(manager);
     manager = NULL;
+}
+
+bool security_preview_app_excluded(const char *app_id)
+{
+    if (!manager || !app_id || !*app_id) {
+        return false;
+    }
+
+    json_object *ids = manager->preview_excluded_app_ids;
+    for (size_t i = 0; ids && i < json_object_array_length(ids); ++i) {
+        json_object *id = json_object_array_get_idx(ids, i);
+        if (json_object_is_type(id, json_type_string) &&
+            strcmp(app_id, json_object_get_string(id)) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool security_preview_view_excluded(const struct view *view)
+{
+    return view->preview_excluded || security_preview_app_excluded(view->base.app_id);
+}
+
+static void security_load_preview_policy(void)
+{
+    struct config *config = config_manager_add_config("security");
+    if (!config) {
+        return;
+    }
+
+    json_object *ids = json_object_object_get(config->json, "preview_excluded_app_ids");
+    if (!json_object_is_type(ids, json_type_array)) {
+        ids = json_object_object_get(config->sys_json, "preview_excluded_app_ids");
+    }
+    if (json_object_is_type(ids, json_type_array)) {
+        manager->preview_excluded_app_ids = json_object_get(ids);
+    }
+    config_destroy(config);
 }
 
 bool security_manager_create(struct server *server)
@@ -424,6 +467,7 @@ bool security_manager_create(struct server *server)
         return false;
     }
 
+    security_load_preview_policy();
     wl_list_init(&manager->clients);
     manager->new_client.notify = handle_new_client;
     wl_display_add_client_created_listener(server->display, &manager->new_client);

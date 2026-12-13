@@ -18,6 +18,7 @@
 #include "input/seat.h"
 #include "output.h"
 #include "scene/surface.h"
+#include "security.h"
 #include "server.h"
 #include "src/shell/material/ssd/ssd.h"
 #include "src/shell/shell_ui.h"
@@ -702,6 +703,7 @@ void view_set_app_id(struct view *view, const char *app_id)
         view_set_icon(view);
     }
 
+    view->preview_excluded |= security_preview_app_excluded(app_id);
     kywc_view->app_id = app_id;
     kywc_log(KYWC_DEBUG, "kywc_view %p app_id: %s", kywc_view, app_id);
     wl_signal_emit_mutable(&kywc_view->events.app_id, NULL);

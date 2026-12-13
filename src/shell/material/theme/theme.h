@@ -6,6 +6,10 @@
 
 #include "src/shell/material/palette/palette.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 struct server;
 struct wl_listener;
 
@@ -19,6 +23,10 @@ const struct material_palette *material_theme_palette(void);
 bool material_theme_add_update_listener(struct wl_listener *listener);
 
 /// Converts ARGB to straight-alpha RGBA for the compositor.
-void material_color_rgba(uint32_t argb, float rgba[static 4]);
+void material_color_rgba(uint32_t argb, float rgba[4]);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif  // SRC_SHELL_MATERIAL_THEME_THEME_H_

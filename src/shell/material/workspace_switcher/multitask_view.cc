@@ -13,10 +13,7 @@
 // You should have received a copy of the GNU General Public License along with
 // this program. If not, see <https://www.gnu.org/licenses/>.
 // -----------------------------------------------------------------------------
-// This is NOT a vendored file, but a shim to allow Deepin KWin's multitask to
-// run on flakewm.
-
-#include "src/shell/shell_ui.h"
+// The native Material Shell workspace switcher.
 
 #include <cairo.h>
 #include <drm_fourcc.h>
@@ -32,6 +29,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <new>
 #include <numbers>
 #include <string>
 #include <type_traits>
@@ -39,37 +37,39 @@
 #include <vector>
 
 #include "src/c_compact.h"
-#include "src/shell/material/workspace_switcher/multitask_assets.h"
+#include "src/shell/material/icons/icons.h"
+#include "src/shell/material/theme/theme.h"
+#include "src/shell/shell_ui.h"
 
 namespace flakewm {
 namespace shell {
 namespace {
 
-constexpr float kBrightness = 0.4f;
 constexpr float kFirstWindowScale = 720.0f / 1080.0f;
-constexpr float kWorkspaceScale = 240.0f / 1920.0f;
-constexpr float kWorkspaceSpacingScale = 40.0f / 1920.0f;
 constexpr float kSpacingHeightScale = 20.0f / 1080.0f;
 constexpr float kSpacingWidthScale = 20.0f / 1920.0f;
 constexpr uint32_t kMaxDesktopCount = 6;
 constexpr int kWindowBorderWidth = 3;
-constexpr int kAddButtonSize = 64;
-constexpr int kButtonSize = 48;
-constexpr int kWorkspaceCornerRadius = 8;
-constexpr int kWorkspaceContentInset = 1;
-/// The radius of what is inside a workspace frame.
+constexpr int kAddButtonSize = 48;
+constexpr int kButtonSize = 40;
+constexpr int kWorkspaceCornerRadius = 16;
+constexpr int kWorkspaceContentInset = 6;
+constexpr int kWorkspaceLabelHeight = 26;
+constexpr int kWorkspaceMaxWidth = 232;
+constexpr int kTrayRadius = 28;
 constexpr int kInnerRadius = kWorkspaceCornerRadius - kWorkspaceContentInset;
-constexpr float kWorkspaceFrameWidth = 1.0f;
-constexpr float kWorkspaceHighlightWidth = 3.0f;
 constexpr double kAnimationDurationMs = 300.0;
 constexpr int kAnimationTickMs = 10;
 /// A press turns into a drag once the pointer moved this far, squared.
 constexpr double kDragThresholdSquared = 100.0;
 
 constexpr float kTransparent[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-constexpr float kItemIdle[4] = {0.0f, 0.0f, 0.0f, 0.20f};
-constexpr float kItemHovered[4] = {0.0f, 0.0f, 0.0f, 1.0f};
-constexpr int kItemRadius[4] = {18, 18, 18, 18};
+constexpr int kItemRadius[4] = {16, 16, 16, 16};
+constexpr int kWindowContentRadius[4] = {13, 13, 13, 13};
+constexpr char kAddGlyph[] =
+    "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>"
+    "<path d='M6 12h12M12 6v12' stroke='black' stroke-width='2'"
+    " stroke-linecap='round'/></svg>";
 constexpr const char* kShortcuts[] = {"Win+Tab:no", "Win+s:no"};
 
 /// Drops a wlr_buffer reference.
@@ -148,42 +148,6 @@ bool PointInBox(double x, double y, const kywc_box& box) {
 }
 
 int RoundToInt(double value) { return static_cast<int>(std::lround(value)); }
-
-/// Returns the path of a button asset, from the source tree when it is
-/// there, else from the install location.
-std::string AssetPath(const char* name) {
-  std::string path = std::string(MULTITASK_SOURCE_ASSET_DIR) + "/" + name;
-  if (!file_exists(path.c_str())) {
-    path = std::string(MULTITASK_INSTALL_ASSET_DIR) + "/" + name;
-  }
-  return path;
-}
-
-Buffer LoadSvgIcon(const char* name, int width, int height) {
-  const std::string path = AssetPath(name);
-  file* svg_file = file_open(path.c_str(), nullptr, nullptr);
-  if (svg_file == nullptr) {
-    return nullptr;
-  }
-  draw_info info = {};
-  info.width = width;
-  info.height = height;
-  info.scale = 1.0f;
-  // file_open() reads the file into a buffer that ends with a NUL, so it is
-  // the C string that painter_draw_buffer() wants. It lives until file_close().
-  info.svg = file_get_data(svg_file, nullptr);
-  Buffer buffer(painter_draw_buffer(&info));
-  file_close(svg_file);
-  return buffer;
-}
-
-Buffer LoadPngIcon(const char* name) {
-  const std::string path = AssetPath(name);
-  draw_info info = {};
-  info.image = path.c_str();
-  info.scale = 1.0f;
-  return Buffer(painter_draw_buffer(&info));
-}
 
 GChars UriToExistingPath(const char* uri) {
   if (uri == nullptr || *uri == '\0') {
@@ -373,21 +337,32 @@ Buffer CreateRoundedCopy(wlr_buffer* source, int width, int height, int radius,
   return destination;
 }
 
-Buffer CreateWorkspaceFrame(int width, int height, bool active) {
-  float transparent[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-  float active_color[4] = {0.0f, 0.506f, 1.0f, 1.0f};
-  float inactive_color[4] = {1.0f, 1.0f, 1.0f, 0.20f};
+/// Paints a rounded Material surface at the active output's scale.
+Buffer PaintSurface(int width, int height, int radius, float scale, float* fill,
+                    float* outline, int outline_width) {
+  if (width <= 0 || height <= 0) {
+    return nullptr;
+  }
   draw_info info = {};
   info.width = width;
   info.height = height;
-  info.scale = 2.0f;
-  info.solid_rgba = transparent;
-  info.border_rgba = active ? active_color : inactive_color;
-  info.border_width = active ? kWorkspaceHighlightWidth : kWorkspaceFrameWidth;
-  info.border_mask = BORDER_MASK_ALL;
+  info.scale = scale;
+  info.solid_rgba = fill;
   info.corner_mask = CORNER_MASK_ALL;
-  info.corner_radius = kWorkspaceCornerRadius;
+  info.corner_radius =
+      static_cast<float>(std::min(radius, std::min(width, height) / 2));
+  info.border_rgba = outline;
+  info.border_width =
+      static_cast<float>(std::min(outline_width, std::min(width, height) / 2));
+  info.border_mask = BORDER_MASK_ALL;
   return Buffer(painter_draw_buffer(&info));
+}
+
+/// Applies an opaque Material state layer over a control's container.
+void BlendStateLayer(float* fill, const float* foreground, float opacity) {
+  for (int i = 0; i < 3; i++) {
+    fill[i] += (foreground[i] - fill[i]) * opacity;
+  }
 }
 
 /// What the pointer is over.
@@ -405,6 +380,7 @@ enum class Control {
 /// wl_container_of() can get back from a listener to it.
 struct WindowItem {
   view* window = nullptr;
+  bool source_hidden = false;
   thumbnail* window_thumbnail = nullptr;
   ky_scene_tree* tree = nullptr;
   ky_scene_rect* highlight = nullptr;
@@ -430,7 +406,8 @@ struct WorkspaceItem {
   ky_scene_tree* tree = nullptr;
   ky_scene_buffer* wallpaper = nullptr;
   ky_scene_buffer* buffer = nullptr;
-  ky_scene_buffer* frame = nullptr;
+  ky_scene_buffer* card = nullptr;
+  ky_scene_buffer* label = nullptr;
   ky_scene_buffer* close_button = nullptr;
   thumbnail* desktop_thumbnail = nullptr;
   kywc_box geometry = {};
@@ -482,6 +459,7 @@ void HandleThumbnailUpdate(wl_listener* listener, void* data) {
       RoundToInt(item->current.height) - kWindowBorderWidth * 2);
   // The thumbnail stands in for the window while the view is shown.
   if (item->window->tree->node.enabled) {
+    item->source_hidden = true;
     ky_scene_node_set_enabled(&item->window->tree->node, false);
   }
 }
@@ -492,6 +470,7 @@ void HandleThumbnailDestroy(wl_listener* listener, void* /*data*/) {
   wl_list_remove(&item->thumbnail_update.link);
   wl_list_remove(&item->thumbnail_destroy.link);
   item->window_thumbnail = nullptr;
+  ky_scene_buffer_set_buffer(item->buffer, nullptr);
 }
 
 void HandleWorkspaceThumbnailUpdate(wl_listener* listener, void* data) {
@@ -519,6 +498,7 @@ void HandleWorkspaceThumbnailDestroy(wl_listener* listener, void* /*data*/) {
   wl_list_remove(&item->thumbnail_update.link);
   wl_list_remove(&item->thumbnail_destroy.link);
   item->desktop_thumbnail = nullptr;
+  ky_scene_buffer_set_buffer(item->buffer, nullptr);
 }
 
 /// A window belongs to the view when its geometry intersects the area.
@@ -560,7 +540,7 @@ class MultitaskView {
   MultitaskView& operator=(const MultitaskView&) = delete;
   ~MultitaskView();
 
-  /// Loads the assets, makes the timer and binds the shortcuts. Returns false
+  /// Creates the timer and binds the shortcuts. Returns false
   /// if any of it fails.
   bool Init();
 
@@ -572,6 +552,7 @@ class MultitaskView {
   static void HandleServerDestroy(wl_listener* listener, void* data);
   static void HandleItemViewDestroy(wl_listener* listener, void* data);
   static void HandleDesktopDestroy(wl_listener* listener, void* data);
+  static void HandleThemeUpdate(wl_listener* listener, void* data);
   static int HandleAnimationTick(void* data);
   static void HandleShortcut(key_binding* binding, void* data);
 
@@ -619,9 +600,18 @@ class MultitaskView {
 
   /// Creates the workspace bar and returns its height.
   int CreateWorkspaceBar(const kywc_box& area);
-  void CreateWindowItems(const kywc_box& area, int workspace_bar_height);
+  bool CreateWindowItems(const kywc_box& area, int workspace_bar_height);
 
+  /// Applies the current palette without rebuilding the live thumbnails.
+  void ApplyPalette();
+  /// Paints the live backdrop and fades the workspace controls.
   void SetWorkspaceOpacity(double opacity);
+  void PaintWorkspaceCard(size_t index);
+  void PaintWindowControls(int index);
+  void PaintControls();
+  void PaintControl(ky_scene_buffer* target, const char* glyph, int size,
+                    bool emphasized, Control control, int index);
+  float StateOpacity(Control control, int index) const;
   void SetItemHover(int index);
   void UpdateHover(double lx, double ly);
 
@@ -638,7 +628,8 @@ class MultitaskView {
   ky_scene_tree* tree_ = nullptr;
   ky_scene_buffer* desktop_wallpaper_ = nullptr;
   ky_scene_rect* backdrop_ = nullptr;
-  ky_scene_rect* workspace_bar_ = nullptr;
+  ky_scene_buffer* workspace_bar_ = nullptr;
+  kywc_box workspace_bar_geometry_ = {};
   ky_scene_buffer* add_button_ = nullptr;
   kywc_box add_geometry_ = {};
 
@@ -668,18 +659,16 @@ class MultitaskView {
   double workspace_opacity_ = 0.0;
   double workspace_opacity_from_ = 0.0;
 
-  Buffer close_icon_;
-  Buffer top_icon_;
-  Buffer top_active_icon_;
-  Buffer add_icon_;
   Buffer wallpaper_buffer_;
 
   output* output_ = nullptr;
+  seat* grab_seat_ = nullptr;
   wl_listener output_destroy_ = {};
   seat_pointer_grab pointer_grab_ = {};
   seat_keyboard_grab keyboard_grab_ = {};
   seat_touch_grab touch_grab_ = {};
   wl_listener server_destroy_ = {};
+  wl_listener theme_update_ = {};
 };
 
 MultitaskView::MultitaskView(view_manager* manager) : manager_(manager) {
@@ -687,6 +676,8 @@ MultitaskView::MultitaskView(view_manager* manager) : manager_(manager) {
   wl_list_init(&output_destroy_.link);
   server_destroy_.notify = HandleServerDestroy;
   wl_list_init(&server_destroy_.link);
+  theme_update_.notify = HandleThemeUpdate;
+  wl_list_init(&theme_update_.link);
   pointer_grab_.interface = &kPointerImpl;
   pointer_grab_.data = this;
   keyboard_grab_.interface = &kKeyboardImpl;
@@ -695,12 +686,18 @@ MultitaskView::MultitaskView(view_manager* manager) : manager_(manager) {
   touch_grab_.data = this;
 
   view_layer* layer = view_manager_get_layer(LAYER_ON_SCREEN_DISPLAY, false);
+  if (layer == nullptr) {
+    return;
+  }
   tree_ = ky_scene_tree_create(layer->tree);
+  if (tree_ == nullptr) {
+    return;
+  }
   ky_scene_node_set_enabled(&tree_->node, false);
   // Created empty and filled on show, so a wallpaper change is picked up.
   desktop_wallpaper_ = ky_scene_buffer_create(tree_, nullptr);
   backdrop_ = ky_scene_rect_create(tree_, 0, 0, kTransparent);
-  workspace_bar_ = ky_scene_rect_create(tree_, 0, 0, kTransparent);
+  workspace_bar_ = ky_scene_buffer_create(tree_, nullptr);
 }
 
 MultitaskView::~MultitaskView() {
@@ -708,24 +705,21 @@ MultitaskView::~MultitaskView() {
     Teardown();
   }
   wl_list_remove(&server_destroy_.link);
+  wl_list_remove(&theme_update_.link);
   wl_list_remove(&output_destroy_.link);
   if (animation_timer_ != nullptr) {
     wl_event_source_remove(animation_timer_);
   }
-  ky_scene_node_destroy(&tree_->node);
-  // The icons and the wallpaper are dropped with their members.
+  if (tree_ != nullptr) {
+    ky_scene_node_destroy(&tree_->node);
+  }
 }
 
 bool MultitaskView::Init() {
-  close_icon_ = LoadSvgIcon("multiview_delete.svg", 70, 70);
-  top_icon_ = LoadSvgIcon("multiview_top.svg", 70, 70);
-  top_active_icon_ = LoadSvgIcon("multiview_top_active.svg", 72, 72);
-  add_icon_ = LoadPngIcon("add-light.png");
-  if (close_icon_ == nullptr || top_icon_ == nullptr ||
-      top_active_icon_ == nullptr || add_icon_ == nullptr) {
+  if (tree_ == nullptr || desktop_wallpaper_ == nullptr ||
+      backdrop_ == nullptr || workspace_bar_ == nullptr) {
     return false;
   }
-
   animation_timer_ = wl_event_loop_add_timer(manager_->server->event_loop,
                                              HandleAnimationTick, this);
   if (animation_timer_ == nullptr) {
@@ -735,13 +729,14 @@ bool MultitaskView::Init() {
   // The timer and the grabs must be released before the display and the
   // event loop go away.
   wl_signal_add(&manager_->server->events.terminate, &server_destroy_);
+  material_theme_add_update_listener(&theme_update_);
 
   // Without default key bindings the view is still reachable by other means.
-  bool registered = kywc_key_binding_defaults_disabled();
+  if (kywc_key_binding_defaults_disabled()) {
+    return true;
+  }
+  bool registered = false;
   for (const char* shortcut : kShortcuts) {
-    if (registered) {
-      break;
-    }
     key_binding* binding =
         kywc_key_binding_create(shortcut, "toggle multitasking view");
     if (binding == nullptr) {
@@ -781,16 +776,168 @@ wlr_buffer* MultitaskView::ReloadWallpaper() {
   return wallpaper_buffer_.get();
 }
 
+void MultitaskView::ApplyPalette() {
+  if (output_ == nullptr) {
+    return;
+  }
+  const material_palette& palette = *material_theme_palette();
+  const kywc_box& bar = workspace_bar_geometry_;
+  const float scale = output_->base.state.scale;
+  float surface[4];
+  material_color_rgba(palette.surface_container, surface);
+  const Buffer container = PaintSurface(bar.width, bar.height, kTrayRadius,
+                                        scale, surface, nullptr, 0);
+  ky_scene_buffer_set_buffer(workspace_bar_, container.get());
+  ky_scene_node_set_position(&workspace_bar_->node, bar.x, bar.y);
+  ky_scene_buffer_set_dest_size(workspace_bar_, bar.width, bar.height);
+  for (size_t i = 0; i < workspaces_.size(); ++i) {
+    PaintWorkspaceCard(i);
+  }
+  for (const auto& item : items_) {
+    float outline[4];
+    material_color_rgba(palette.outline_variant, outline);
+    ky_scene_rect_set_color(item->highlight, outline);
+  }
+  if (hovered_item_ >= 0) {
+    float outline[4];
+    material_color_rgba(palette.secondary, outline);
+    ky_scene_rect_set_color(items_[hovered_item_]->highlight, outline);
+  }
+  PaintControls();
+  SetWorkspaceOpacity(workspace_opacity_);
+  ScheduleFrame();
+}
+
 void MultitaskView::SetWorkspaceOpacity(double opacity) {
   const auto value = static_cast<float>(Clamp01(opacity));
   workspace_opacity_ = value;
+  float backdrop[4];
+  material_color_rgba(material_theme_palette()->surface_container_low,
+                      backdrop);
+  backdrop[3] = value * (wallpaper_buffer_ != nullptr ? 0.86f : 1.0f);
+  for (int i = 0; i < 3; ++i) {
+    backdrop[i] *= backdrop[3];
+  }
+  ky_scene_rect_set_color(backdrop_, backdrop);
+  ky_scene_buffer_set_opacity(workspace_bar_, value);
   for (const auto& item : workspaces_) {
+    ky_scene_buffer_set_opacity(item->card, value);
     ky_scene_buffer_set_opacity(item->wallpaper, value);
     ky_scene_buffer_set_opacity(item->buffer, value);
-    ky_scene_buffer_set_opacity(item->frame, value);
+    ky_scene_buffer_set_opacity(item->label, value);
+    ky_scene_buffer_set_opacity(item->close_button, value);
   }
   if (add_button_ != nullptr) {
     ky_scene_buffer_set_opacity(add_button_, value);
+  }
+}
+
+float MultitaskView::StateOpacity(Control control, int index) const {
+  int hover_index = -1;
+  int press_index = -1;
+  if (control == Control::kWorkspaceClose || control == Control::kWorkspace) {
+    hover_index = hovered_workspace_;
+    press_index = pressed_workspace_;
+  } else if (control != Control::kAddWorkspace) {
+    hover_index = hovered_item_;
+    press_index = pressed_item_;
+  }
+  if (hovered_control_ != control || hover_index != index) {
+    return 0.0f;
+  }
+  return pressed_control_ == control && press_index == index ? 0.10f : 0.08f;
+}
+
+void MultitaskView::PaintWorkspaceCard(size_t index) {
+  const WorkspaceItem& item = *workspaces_[index];
+  const material_palette& palette = *material_theme_palette();
+  const bool active = item.desktop->activated;
+  const float scale = output_->base.state.scale;
+  float fill[4];
+  float outline[4];
+  float foreground[4];
+  material_color_rgba(
+      active ? palette.secondary_container : palette.surface_container_highest,
+      fill);
+  material_color_rgba(active ? palette.secondary : palette.outline_variant,
+                      outline);
+  material_color_rgba(
+      active ? palette.on_secondary_container : palette.on_surface, foreground);
+  BlendStateLayer(fill, foreground,
+                  StateOpacity(Control::kWorkspace, static_cast<int>(index)));
+  const Buffer card = PaintSurface(item.geometry.width, item.geometry.height,
+                                   kWorkspaceCornerRadius, scale, fill, outline,
+                                   active ? 3 : 1);
+  ky_scene_buffer_set_buffer(item.card, card.get());
+  ky_scene_buffer_set_dest_size(item.card, item.geometry.width,
+                                item.geometry.height);
+
+  draw_info label = {};
+  label.width = item.thumbnail_width;
+  label.height = kWorkspaceLabelHeight;
+  label.scale = scale;
+  label.text = item.desktop->name;
+  label.font = "sans-serif";
+  label.font_size = 10;
+  label.font_rgba = foreground;
+  label.align = TEXT_ALIGN_CENTER;
+  label.text_padding_left = 1;
+  const Buffer caption(painter_draw_buffer(&label));
+  ky_scene_buffer_set_buffer(item.label, caption.get());
+  ky_scene_buffer_set_dest_size(item.label, label.width, label.height);
+}
+
+void MultitaskView::PaintControl(ky_scene_buffer* target, const char* glyph,
+                                 int size, bool emphasized, Control control,
+                                 int index) {
+  const material_palette& palette = *material_theme_palette();
+  float fill[4];
+  float foreground[4];
+  material_color_rgba(
+      emphasized ? palette.secondary_container : palette.surface_container,
+      fill);
+  material_color_rgba(
+      emphasized ? palette.on_secondary_container : palette.on_surface,
+      foreground);
+  BlendStateLayer(fill, foreground, StateOpacity(control, index));
+
+  draw_info info = {};
+  info.width = size;
+  info.height = size;
+  info.scale = output_->base.state.scale;
+  info.solid_rgba = fill;
+  info.corner_radius = static_cast<float>(size) / 2.0f;
+  info.corner_mask = CORNER_MASK_ALL;
+  info.symbol_svg = glyph;
+  info.symbol_rgba = foreground;
+  info.symbol_size = std::min(22, size - 4);
+  info.symbol_inset = -1;
+  const Buffer button(painter_draw_buffer(&info));
+  ky_scene_buffer_set_buffer(target, button.get());
+  ky_scene_buffer_set_dest_size(target, size, size);
+}
+
+void MultitaskView::PaintWindowControls(int index) {
+  const WindowItem& item = *items_[index];
+  PaintControl(item.close_button, material_symbol_svg(MATERIAL_SYMBOL_CLOSE),
+               kButtonSize, false, Control::kWindowClose, index);
+  PaintControl(item.top_button,
+               material_symbol_svg(MATERIAL_SYMBOL_ALWAYS_ON_TOP), kButtonSize,
+               item.window->base.kept_above, Control::kWindowTop, index);
+}
+
+void MultitaskView::PaintControls() {
+  if (hovered_item_ >= 0) {
+    PaintWindowControls(hovered_item_);
+  }
+  if (hovered_workspace_ >= 0 && workspaces_.size() > 1) {
+    PaintControl(workspaces_[hovered_workspace_]->close_button,
+                 material_symbol_svg(MATERIAL_SYMBOL_CLOSE), kButtonSize, false,
+                 Control::kWorkspaceClose, hovered_workspace_);
+  }
+  if (add_button_ != nullptr) {
+    PaintControl(add_button_, kAddGlyph, add_geometry_.width, true,
+                 Control::kAddWorkspace, -1);
   }
 }
 
@@ -798,19 +945,20 @@ void MultitaskView::SetItemHover(int index) {
   if (hovered_item_ == index) {
     return;
   }
+  const material_palette& palette = *material_theme_palette();
+  float outline[4];
   if (hovered_item_ >= 0) {
     const WindowItem& old = *items_[hovered_item_];
-    ky_scene_rect_set_color(old.highlight, kItemIdle);
+    material_color_rgba(palette.outline_variant, outline);
+    ky_scene_rect_set_color(old.highlight, outline);
     ky_scene_node_set_enabled(&old.close_button->node, false);
     ky_scene_node_set_enabled(&old.top_button->node, false);
   }
   hovered_item_ = index;
   if (index >= 0) {
     const WindowItem& item = *items_[index];
-    ky_scene_rect_set_color(item.highlight, kItemHovered);
-    ky_scene_buffer_set_buffer(item.top_button, item.window->base.kept_above
-                                                    ? top_active_icon_.get()
-                                                    : top_icon_.get());
+    material_color_rgba(palette.secondary, outline);
+    ky_scene_rect_set_color(item.highlight, outline);
     ky_scene_node_set_enabled(&item.close_button->node, true);
     ky_scene_node_set_enabled(&item.top_button->node, true);
   }
@@ -818,6 +966,9 @@ void MultitaskView::SetItemHover(int index) {
 }
 
 void MultitaskView::UpdateHover(double lx, double ly) {
+  const int old_item = hovered_item_;
+  const int old_workspace = hovered_workspace_;
+  const Control old_control = hovered_control_;
   int item_index = -1;
   int workspace_index = -1;
   for (size_t i = 0; i < items_.size(); i++) {
@@ -870,12 +1021,25 @@ void MultitaskView::UpdateHover(double lx, double ly) {
             ? Control::kWorkspaceClose
             : Control::kWorkspace;
   }
+  if (old_workspace != hovered_workspace_ || old_control != hovered_control_) {
+    if (old_workspace >= 0 && old_workspace != hovered_workspace_) {
+      PaintWorkspaceCard(old_workspace);
+    }
+    if (hovered_workspace_ >= 0) {
+      PaintWorkspaceCard(hovered_workspace_);
+    }
+  }
+  if (old_item != hovered_item_ || old_workspace != hovered_workspace_ ||
+      old_control != hovered_control_) {
+    PaintControls();
+    ScheduleFrame();
+  }
 }
 
 void MultitaskView::DestroyContents() {
   for (const auto& item : items_) {
     view* window = item->window;
-    if (window->base.mapped && !window->base.minimized) {
+    if (item->source_hidden && window->base.mapped && !window->base.minimized) {
       ky_scene_node_set_enabled(&window->tree->node, true);
     }
     wl_list_remove(&item->view_destroy.link);
@@ -921,16 +1085,19 @@ void MultitaskView::Teardown() {
   if (animation_timer_ != nullptr) {
     wl_event_source_timer_update(animation_timer_, 0);
   }
-  seat* default_seat = input_manager_get_default_seat();
-  seat_end_pointer_grab(default_seat, &pointer_grab_);
-  seat_end_keyboard_grab(default_seat, &keyboard_grab_);
-  seat_end_touch_grab(default_seat, &touch_grab_);
-  cursor_lock_image(default_seat->cursor, false);
-  cursor_rebase(default_seat->cursor);
+  if (grab_seat_ != nullptr) {
+    seat* grabbed = std::exchange(grab_seat_, nullptr);
+    seat_end_pointer_grab(grabbed, &pointer_grab_);
+    seat_end_keyboard_grab(grabbed, &keyboard_grab_);
+    seat_end_touch_grab(grabbed, &touch_grab_);
+    cursor_lock_image(grabbed->cursor, false);
+    cursor_rebase(grabbed->cursor);
+  }
 
   ky_scene_node_set_enabled(&tree_->node, false);
   DestroyContents();
   ky_scene_buffer_set_buffer(desktop_wallpaper_, nullptr);
+  ky_scene_buffer_set_buffer(workspace_bar_, nullptr);
   wallpaper_buffer_.reset();
   ScheduleFrame();
   SetOutput(nullptr);
@@ -1011,14 +1178,9 @@ int MultitaskView::AnimationTick() {
     ApplyWindowAnimation(*item);
   }
 
-  if (!closing_) {
-    const double opacity =
-        workspace_opacity_from_ + (1.0 - workspace_opacity_from_) * eased;
-    SetWorkspaceOpacity(opacity);
-    const float backdrop[4] = {
-        0.0f, 0.0f, 0.0f, static_cast<float>((1.0f - kBrightness) * opacity)};
-    ky_scene_rect_set_color(backdrop_, backdrop);
-  }
+  const double target_opacity = closing_ ? 0.0 : 1.0;
+  SetWorkspaceOpacity(workspace_opacity_from_ +
+                      (target_opacity - workspace_opacity_from_) * eased);
 
   if (progress >= 1.0) {
     animating_ = false;
@@ -1031,8 +1193,6 @@ int MultitaskView::AnimationTick() {
       return 0;
     }
     SetWorkspaceOpacity(1.0);
-    const float backdrop[4] = {0.0f, 0.0f, 0.0f, 1.0f - kBrightness};
-    ky_scene_rect_set_color(backdrop_, backdrop);
     wl_event_source_timer_update(animation_timer_, 0);
   } else {
     wl_event_source_timer_update(animation_timer_, kAnimationTickMs);
@@ -1042,46 +1202,73 @@ int MultitaskView::AnimationTick() {
 }
 
 int MultitaskView::CreateWorkspaceBar(const kywc_box& area) {
-  const uint32_t count = workspace_manager_get_count();
-  const auto area_width = static_cast<float>(area.width);
-  const auto area_height = static_cast<float>(area.height);
-  const int workspace_width = RoundToInt(area_width * kWorkspaceScale);
-  const int workspace_height = RoundToInt(area_height * kWorkspaceScale);
-  const int workspace_gap = RoundToInt(area_width * kWorkspaceSpacingScale);
-  const int spacing_y = RoundToInt(area_height * kSpacingHeightScale);
-  const int total_width = static_cast<int>(count) * workspace_width +
-                          (static_cast<int>(count) - 1) * workspace_gap;
-  int x = area.x + (area.width - total_width) / 2;
-  const int y = area.y + spacing_y;
-  workspace* current = workspace_manager_get_current();
+  const uint32_t workspace_count = workspace_manager_get_count();
+  const int count = static_cast<int>(workspace_count);
+  if (count == 0 || area.width <= 0 || area.height <= 0) {
+    return -1;
+  }
+  workspaces_.reserve(workspace_count);
+  const int margin = std::clamp(area.width / 64, 4, 20);
+  const int padding = std::clamp(area.width / 90, 6, 16);
+  const int gap = padding;
+  const bool can_add = workspace_count < kMaxDesktopCount;
+  const int add_size = std::clamp(area.width / 12, 28, kAddButtonSize);
+  const int add_width = can_add ? add_size + gap : 0;
+  const int usable_width = area.width - 2 * (margin + padding) - add_width;
+  const int workspace_width =
+      std::clamp((usable_width - (count - 1) * gap) / count,
+                 2 * kWorkspaceContentInset + 1, kWorkspaceMaxWidth);
+  const auto aspect = static_cast<double>(area.height) / area.width;
+  const int thumbnail_height = std::clamp(
+      RoundToInt((workspace_width - 2 * kWorkspaceContentInset) * aspect), 1,
+      std::max(1, area.height / 5));
+  const int workspace_height =
+      thumbnail_height + 2 * kWorkspaceContentInset + kWorkspaceLabelHeight;
+  const int tray_width =
+      count * workspace_width + (count - 1) * gap + 2 * padding + add_width;
+  const int tray_height = workspace_height + 2 * padding;
+  const int tray_x = area.x + (area.width - tray_width) / 2;
+  const int tray_y = area.y + margin;
+  workspace_bar_geometry_ = {tray_x, tray_y, tray_width, tray_height};
+  int x = tray_x + padding;
+  const int y = tray_y + padding;
   wlr_buffer* wallpaper = wallpaper_buffer_.get();
 
   const int radius[4] = {kInnerRadius, kInnerRadius, kInnerRadius,
                          kInnerRadius};
-  for (uint32_t i = 0; i < count; i++) {
+  for (int i = 0; i < count; ++i) {
     workspace* desktop = workspace_by_position(i);
     if (desktop == nullptr) {
-      x += workspace_width + workspace_gap;
+      x += workspace_width + gap;
       continue;
     }
     auto item = std::make_unique<WorkspaceItem>();
     item->desktop = desktop;
-    // A pager may remove the workspace while the view shows it.
-    item->desktop_destroy.notify = HandleDesktopDestroy;
-    wl_signal_add(&desktop->events.destroy, &item->desktop_destroy);
     item->geometry = {x, y, workspace_width, workspace_height};
     item->thumbnail_width = workspace_width - kWorkspaceContentInset * 2;
-    item->thumbnail_height = workspace_height - kWorkspaceContentInset * 2;
-    const bool active = item->desktop == current;
+    item->thumbnail_height = thumbnail_height;
     item->tree = ky_scene_tree_create(tree_);
-    ky_scene_node_set_position(&item->tree->node, x, y);
-
+    if (item->tree == nullptr) {
+      return -1;
+    }
+    item->card = ky_scene_buffer_create(item->tree, nullptr);
     const Buffer rounded_wallpaper =
         CreateRoundedCopy(wallpaper, item->thumbnail_width,
                           item->thumbnail_height, kInnerRadius, true);
     item->wallpaper = ky_scene_buffer_create(
         item->tree,
         rounded_wallpaper != nullptr ? rounded_wallpaper.get() : wallpaper);
+    item->buffer = ky_scene_buffer_create(item->tree, nullptr);
+    item->label = ky_scene_buffer_create(item->tree, nullptr);
+    item->close_button = ky_scene_buffer_create(item->tree, nullptr);
+    if (item->card == nullptr || item->wallpaper == nullptr ||
+        item->buffer == nullptr || item->label == nullptr ||
+        item->close_button == nullptr) {
+      ky_scene_node_destroy(&item->tree->node);
+      return -1;
+    }
+    ky_scene_node_set_position(&item->tree->node, x, y);
+
     ky_scene_node_set_position(&item->wallpaper->node, kWorkspaceContentInset,
                                kWorkspaceContentInset);
     ky_scene_node_set_radius(&item->wallpaper->node, radius);
@@ -1093,29 +1280,25 @@ int MultitaskView::CreateWorkspaceBar(const kywc_box& area) {
                           item->thumbnail_height);
     }
 
-    item->buffer = ky_scene_buffer_create(item->tree, nullptr);
     ky_scene_node_set_position(&item->buffer->node, kWorkspaceContentInset,
                                kWorkspaceContentInset);
     ky_scene_node_set_radius(&item->buffer->node, radius);
     ky_scene_buffer_set_dest_size(item->buffer, item->thumbnail_width,
                                   item->thumbnail_height);
 
-    const Buffer frame =
-        CreateWorkspaceFrame(workspace_width, workspace_height, active);
-    item->frame = ky_scene_buffer_create(item->tree, frame.get());
-    ky_scene_buffer_set_dest_size(item->frame, workspace_width,
-                                  workspace_height);
+    ky_scene_node_set_position(&item->label->node, kWorkspaceContentInset,
+                               item->thumbnail_height + kWorkspaceContentInset);
 
-    item->close_geometry = {x + workspace_width - 30, y - 13, kButtonSize,
-                            kButtonSize};
-    item->close_button = ky_scene_buffer_create(item->tree, close_icon_.get());
-    ky_scene_node_set_position(&item->close_button->node, workspace_width - 30,
-                               -13);
-    ky_scene_buffer_set_dest_size(item->close_button, kButtonSize, kButtonSize);
+    const int button_x = std::max(0, workspace_width - kButtonSize - 4);
+    item->close_geometry = {x + button_x, y + 4, kButtonSize, kButtonSize};
+    ky_scene_node_set_position(&item->close_button->node, button_x, 4);
     ky_scene_node_set_enabled(&item->close_button->node, false);
 
-    item->desktop_thumbnail = thumbnail_create_from_workspace(
-        item->desktop, &output_->base, 1.0f, false);
+    // Start listening once the item has all of its scene nodes.
+    item->desktop_destroy.notify = HandleDesktopDestroy;
+    wl_signal_add(&desktop->events.destroy, &item->desktop_destroy);
+    item->desktop_thumbnail = thumbnail_create_from_workspace_with_options(
+        item->desktop, &output_->base, 1.0f, THUMBNAIL_FILTER_PREVIEW);
     if (item->desktop_thumbnail != nullptr) {
       item->thumbnail_update.notify = HandleWorkspaceThumbnailUpdate;
       thumbnail_add_update_listener(item->desktop_thumbnail,
@@ -1127,29 +1310,33 @@ int MultitaskView::CreateWorkspaceBar(const kywc_box& area) {
       thumbnail_update(item->desktop_thumbnail);
     }
     workspaces_.push_back(std::move(item));
-    x += workspace_width + workspace_gap;
+    x += workspace_width + gap;
   }
 
-  add_geometry_ = {area.x + area.width - 104,
-                   y + (workspace_height - kAddButtonSize) / 2, kAddButtonSize,
-                   kAddButtonSize};
-  add_button_ = ky_scene_buffer_create(tree_, add_icon_.get());
-  ky_scene_node_set_position(&add_button_->node, add_geometry_.x,
-                             add_geometry_.y);
-  ky_scene_buffer_set_dest_size(add_button_, kAddButtonSize, kAddButtonSize);
-  ky_scene_node_set_enabled(&add_button_->node, count < kMaxDesktopCount);
-  return spacing_y * 2 + workspace_height;
+  add_geometry_ = {};
+  if (can_add) {
+    add_geometry_ = {x, y + (workspace_height - add_size) / 2, add_size,
+                     add_size};
+    add_button_ = ky_scene_buffer_create(tree_, nullptr);
+    if (add_button_ == nullptr) {
+      return -1;
+    }
+    ky_scene_node_set_position(&add_button_->node, add_geometry_.x,
+                               add_geometry_.y);
+  }
+  return 2 * margin + tray_height;
 }
 
-void MultitaskView::CreateWindowItems(const kywc_box& area,
+bool MultitaskView::CreateWindowItems(const kywc_box& area,
                                       int workspace_bar_height) {
   // Laid out from the end of the workspace list, which is the top of the
   // stack.
   std::vector<view*> views =
       ShownViews(workspace_manager_get_current(), *output_);
   if (views.empty()) {
-    return;
+    return true;
   }
+  items_.reserve(views.size());
   std::ranges::reverse(views);
 
   // The layout works in floats, like gxde-kwin's.
@@ -1267,13 +1454,24 @@ void MultitaskView::CreateWindowItems(const kywc_box& area,
     item->current = item->original;
 
     item->tree = ky_scene_tree_create(tree_);
+    if (item->tree == nullptr) {
+      return false;
+    }
+    item->highlight = ky_scene_rect_create(
+        item->tree, target_width + kWindowBorderWidth * 2,
+        target_height + kWindowBorderWidth * 2, kTransparent);
+    item->buffer = ky_scene_buffer_create(item->tree, nullptr);
+    item->close_button = ky_scene_buffer_create(item->tree, nullptr);
+    item->top_button = ky_scene_buffer_create(item->tree, nullptr);
+    if (item->highlight == nullptr || item->buffer == nullptr ||
+        item->close_button == nullptr || item->top_button == nullptr) {
+      ky_scene_node_destroy(&item->tree->node);
+      return false;
+    }
     ky_scene_node_set_position(&item->tree->node, target_x - kWindowBorderWidth,
                                target_y - kWindowBorderWidth);
-    item->highlight =
-        ky_scene_rect_create(item->tree, target_width + kWindowBorderWidth * 2,
-                             target_height + kWindowBorderWidth * 2, kItemIdle);
     ky_scene_node_set_radius(&item->highlight->node, kItemRadius);
-    item->buffer = ky_scene_buffer_create(item->tree, nullptr);
+    ky_scene_node_set_radius(&item->buffer->node, kWindowContentRadius);
     ky_scene_node_set_position(&item->buffer->node, kWindowBorderWidth,
                                kWindowBorderWidth);
     ky_scene_buffer_set_dest_size(item->buffer, target_width, target_height);
@@ -1281,15 +1479,11 @@ void MultitaskView::CreateWindowItems(const kywc_box& area,
                             kButtonSize, kButtonSize};
     item->top_geometry = {target_x - 22, target_y - 17, kButtonSize,
                           kButtonSize};
-    item->close_button = ky_scene_buffer_create(item->tree, close_icon_.get());
     ky_scene_node_set_position(&item->close_button->node,
                                target_width - 25 + kWindowBorderWidth,
                                -17 + kWindowBorderWidth);
     ky_scene_buffer_set_dest_size(item->close_button, kButtonSize, kButtonSize);
     ky_scene_node_set_enabled(&item->close_button->node, false);
-    item->top_button = ky_scene_buffer_create(
-        item->tree,
-        window->base.kept_above ? top_active_icon_.get() : top_icon_.get());
     ky_scene_node_set_position(&item->top_button->node,
                                -22 + kWindowBorderWidth,
                                -17 + kWindowBorderWidth);
@@ -1297,11 +1491,14 @@ void MultitaskView::CreateWindowItems(const kywc_box& area,
     ky_scene_node_set_enabled(&item->top_button->node, false);
     ApplyWindowAnimation(*item);
 
-    item->window_thumbnail =
-        thumbnail_create_from_view(window, THUMBNAIL_DISABLE_SHADOW, 1.0f);
+    item->window_thumbnail = thumbnail_create_from_view(
+        window,
+        THUMBNAIL_DISABLE_SHADOW | THUMBNAIL_ENABLE_SECURITY |
+            THUMBNAIL_FILTER_PREVIEW,
+        1.0f);
     if (item->window_thumbnail == nullptr) {
       ky_scene_node_destroy(&item->tree->node);
-      continue;
+      return false;
     }
     item->thumbnail_update.notify = HandleThumbnailUpdate;
     thumbnail_add_update_listener(item->window_thumbnail,
@@ -1311,15 +1508,20 @@ void MultitaskView::CreateWindowItems(const kywc_box& area,
                                    &item->thumbnail_destroy);
     thumbnail_mark_wants_update(item->window_thumbnail, true);
     thumbnail_update(item->window_thumbnail);
+    if (item->window_thumbnail == nullptr) {
+      ky_scene_node_destroy(&item->tree->node);
+      return false;
+    }
     item->view_destroy.notify = HandleItemViewDestroy;
     wl_signal_add(&window->base.events.destroy, &item->view_destroy);
     items_.push_back(std::move(item));
     x += width + spacing_x;
     used_width += width + spacing_x;
   }
+  return true;
 }
 
-bool MultitaskView::Show() {
+bool MultitaskView::Show() try {
   SetOutput(input_current_output(input_manager_get_default_seat()));
   if (output_ == nullptr) {
     return false;
@@ -1333,26 +1535,25 @@ bool MultitaskView::Show() {
   ky_scene_rect_set_size(backdrop_, area.width, area.height);
   ky_scene_node_set_position(&tree_->node, area.x, area.y);
   ky_scene_node_set_position(&backdrop_->node, 0, 0);
-  ky_scene_rect_set_size(
-      workspace_bar_, area.width,
-      RoundToInt(static_cast<float>(area.height) *
-                 (kWorkspaceScale + 2.0f * kSpacingHeightScale)));
-  ky_scene_node_set_position(&workspace_bar_->node, 0, 0);
-
   const kywc_box local = {0, 0, area.width, area.height};
   const int workspace_bar_height = CreateWorkspaceBar(local);
-  CreateWindowItems(local, workspace_bar_height);
+  if (workspace_bar_height < 0 ||
+      !CreateWindowItems(local, workspace_bar_height)) {
+    return false;
+  }
   hovered_item_ = -1;
   hovered_workspace_ = -1;
   pressed_item_ = -1;
   pressed_workspace_ = -1;
   hovered_control_ = Control::kNone;
   pressed_control_ = Control::kNone;
-  SetWorkspaceOpacity(0.0);
-  ky_scene_rect_set_color(backdrop_, kTransparent);
+  workspace_opacity_ = 0.0;
+  ApplyPalette();
   ky_scene_node_set_enabled(&tree_->node, true);
   ScheduleFrame();
   return true;
+} catch (const std::bad_alloc&) {
+  return false;
 }
 
 void MultitaskView::FinishDropAnimation() {
@@ -1386,8 +1587,6 @@ void MultitaskView::FinishDropAnimation() {
     }
   }
   SetWorkspaceOpacity(1.0);
-  const float backdrop[4] = {0.0f, 0.0f, 0.0f, 1.0f - kBrightness};
-  ky_scene_rect_set_color(backdrop_, backdrop);
   StartAnimation(false);
 }
 
@@ -1439,28 +1638,30 @@ bool MultitaskView::PointerButton(seat_pointer_grab* grab, uint32_t button,
   }
   if (pressed) {
     pressed_item_ = hovered_item_;
-    pressed_workspace_ =
-        hovered_control_ == Control::kWorkspace ? hovered_workspace_ : -1;
+    pressed_workspace_ = hovered_workspace_;
     pressed_control_ = hovered_control_;
     dragging_ = false;
     press_x_ = grab->seat->cursor->lx - output_->geometry.x;
     press_y_ = grab->seat->cursor->ly - output_->geometry.y;
+    if (pressed_workspace_ >= 0) {
+      PaintWorkspaceCard(pressed_workspace_);
+    }
+    PaintControls();
+    ScheduleFrame();
     return true;
   }
 
   if (pressed_control_ == Control::kWindowClose && pressed_item_ >= 0 &&
+      hovered_item_ == pressed_item_ &&
       hovered_control_ == Control::kWindowClose) {
     view* window = items_[pressed_item_]->window;
     Teardown();
     kywc_view_close(&window->base);
   } else if (pressed_control_ == Control::kWindowTop && pressed_item_ >= 0 &&
+             hovered_item_ == pressed_item_ &&
              hovered_control_ == Control::kWindowTop) {
     const WindowItem& item = *items_[pressed_item_];
     kywc_view_toggle_kept_above(&item.window->base);
-    ky_scene_buffer_set_buffer(item.top_button, item.window->base.kept_above
-                                                    ? top_active_icon_.get()
-                                                    : top_icon_.get());
-    ScheduleFrame();
   } else if (pressed_control_ == Control::kAddWorkspace &&
              hovered_control_ == Control::kAddWorkspace &&
              workspace_manager_get_count() < kMaxDesktopCount) {
@@ -1469,7 +1670,9 @@ bool MultitaskView::PointerButton(seat_pointer_grab* grab, uint32_t button,
     SetEnabled(true);
   } else if (pressed_control_ == Control::kWorkspaceClose &&
              hovered_control_ == Control::kWorkspaceClose &&
-             hovered_workspace_ >= 0 && workspace_manager_get_count() > 1) {
+             hovered_workspace_ >= 0 &&
+             hovered_workspace_ == pressed_workspace_ &&
+             workspace_manager_get_count() > 1) {
     workspace* desktop = workspaces_[hovered_workspace_]->desktop;
     Teardown();
     workspace_destroy(desktop);
@@ -1511,6 +1714,11 @@ bool MultitaskView::PointerButton(seat_pointer_grab* grab, uint32_t button,
   pressed_workspace_ = -1;
   pressed_control_ = Control::kNone;
   dragging_ = false;
+  if (hovered_workspace_ >= 0) {
+    PaintWorkspaceCard(hovered_workspace_);
+  }
+  PaintControls();
+  ScheduleFrame();
   return true;
 }
 
@@ -1525,11 +1733,12 @@ void MultitaskView::SetEnabled(bool enabled) {
       StartAnimation(false);
       return;
     }
-    if (!Show()) {
+    if (default_seat == nullptr || !Show()) {
       Teardown();
       return;
     }
     enabled_ = true;
+    grab_seat_ = default_seat;
     cursor_set_image(default_seat->cursor, CURSOR_DEFAULT);
     cursor_lock_image(default_seat->cursor, true);
     seat_start_pointer_grab(default_seat, &pointer_grab_);
@@ -1573,6 +1782,11 @@ void MultitaskView::HandleDesktopDestroy(wl_listener* /*listener*/,
   // listener before it frees the item, so wl_signal_emit_mutable() goes on
   // safely.
   instance->Teardown();
+}
+
+void MultitaskView::HandleThemeUpdate(wl_listener* /*listener*/,
+                                      void* /*data*/) {
+  instance->ApplyPalette();
 }
 
 int MultitaskView::HandleAnimationTick(void* data) {

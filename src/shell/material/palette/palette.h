@@ -15,8 +15,10 @@ extern "C" {
 struct material_palette {
     uint32_t primary;
     uint32_t primary_container;
+    uint32_t secondary;
     uint32_t surface_container_low;
     uint32_t surface_container;
+    uint32_t surface_container_highest;
     uint32_t on_surface;
     uint32_t on_surface_variant;
     uint32_t outline_variant;
