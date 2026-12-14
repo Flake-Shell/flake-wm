@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "effect/scale.h"
+#include "effect/scale_geometry.h"
 #include "effect/transform.h"
 #include "effect_p.h"
 #include "kywc/boxes.h"
@@ -22,6 +23,8 @@ struct scale_entity {
     struct transform *transform;
     struct view *view;
     struct padding shadow;
+    bool fixed_snapshot;
+    struct kywc_box snapshot, content;
 
     struct wl_listener view_destroy;
     struct wl_listener destroy;
@@ -124,6 +127,11 @@ static void scale_update_transform_options(struct transform_effect *effect,
         options->start_time = current_time_msec();
     }
 
+    if (scale_entity->fixed_snapshot) {
+        options->end.geometry = view->base.geometry;
+        return;
+    }
+
     struct kywc_box node_geometry;
     scale_get_node_geometry(&view->tree->node, &node_geometry);
     /* not update when minimized or geometry is equal */
@@ -138,6 +146,11 @@ static void scale_get_render_dst_box(struct transform_effect *effect, struct tra
                                      struct kywc_box *dst_box, void *data)
 {
     struct scale_entity *scale_entity = transform_get_user_data(transform);
+    if (scale_entity->fixed_snapshot) {
+        scale_project_snapshot(&scale_entity->content, &scale_entity->snapshot, dst_box);
+        return;
+    }
+
     struct kywc_box node_geometry;
     scale_get_node_geometry(&scale_entity->view->tree->node, &node_geometry);
     int width = node_geometry.width - scale_entity->shadow.right - scale_entity->shadow.left;
@@ -205,7 +218,11 @@ bool view_add_scale_effect(struct view *view, enum scale_action action)
 
     scale_entity->view = view;
     struct theme *theme = theme_manager_get_theme();
-    if (view->base.ssd == KYWC_SSD_NONE) {
+    scale_entity->fixed_snapshot = action == SCALE_MAXIMIZE && view->base.ssd != KYWC_SSD_NONE;
+    if (scale_entity->fixed_snapshot) {
+        scale_entity->content = view->base.geometry;
+        scale_get_node_geometry(&view->tree->node, &scale_entity->snapshot);
+    } else if (view->base.ssd == KYWC_SSD_NONE) {
         memcpy(&scale_entity->shadow, &view->base.padding, sizeof(struct padding));
     } else {
         scale_entity->shadow.left = theme->shadow_border - theme->shadow_offset_x;
@@ -221,8 +238,13 @@ bool view_add_scale_effect(struct view *view, enum scale_action action)
         options.end.alpha = 1.0;
         options.duration = view->base.maximized ? 300 : 260;
         options.type.geometry = ANIMATION_TYPE_EASE;
-        scale_calc_view_box(&view->base, &view->pending.geometry, &options.start.geometry);
-        scale_calc_view_box(&view->base, &view->base.geometry, &options.end.geometry);
+        if (scale_entity->fixed_snapshot) {
+            options.start.geometry = view->pending.maximize_animation_from;
+            options.end.geometry = view->base.geometry;
+        } else {
+            scale_calc_view_box(&view->base, &view->pending.geometry, &options.start.geometry);
+            scale_calc_view_box(&view->base, &view->base.geometry, &options.end.geometry);
+        }
     } else if (action == SCALE_RESIZE) {
         options.start.alpha = 1.0;
         options.end.alpha = 1.0;
@@ -258,6 +280,10 @@ bool view_add_scale_effect(struct view *view, enum scale_action action)
         return false;
     }
 
+    if (scale_entity->fixed_snapshot) {
+        /* Keep the captured frame and the bounds used to animate it in sync. */
+        transform_block_source_update(scale_entity->transform, true);
+    }
     scale_entity->view_destroy.notify = scale_handle_view_destroy;
     wl_signal_add(&view->base.events.destroy, &scale_entity->view_destroy);
 

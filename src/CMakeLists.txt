@@ -788,6 +788,11 @@ target_link_libraries(text-input-state-test PRIVATE wlcom-protocols Wlroots::wlr
   PkgConfig::WAYLAND_SERVER)
 add_test(NAME text-input-state COMMAND text-input-state-test)
 
+add_executable(scale-geometry-test "${PROJECT_SOURCE_DIR}/tests/scale-geometry.c")
+target_include_directories(scale-geometry-test PRIVATE "${PROJECT_SOURCE_DIR}/include")
+target_link_libraries(scale-geometry-test PRIVATE m)
+add_test(NAME scale-geometry COMMAND scale-geometry-test)
+
 add_executable(theme-transition-test
   "${PROJECT_SOURCE_DIR}/tests/theme-transition.c" theme/transition.c)
 target_include_directories(theme-transition-test PRIVATE

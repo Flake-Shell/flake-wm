@@ -1009,6 +1009,9 @@ static void ssd_update_frame(struct ssd *ssd, uint32_t cause)
             shadow_off_y = ssd->shadow_offset_y;
         }
 
+        if (view->maximized && (title > 0 || border > 0)) {
+            shadow_width = 0;
+        }
         ky_scene_decoration_set_resize_width(frame, resize);
         ky_scene_decoration_set_margin(frame, title, border, shadow_width, shadow_off_x,
                                        shadow_off_y);

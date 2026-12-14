@@ -90,6 +90,8 @@ struct view_configure_state {
     enum view_action configure_action;
     struct kywc_box configure_geometry;
     struct wl_event_source *configure_timeout;
+    struct wl_event_source *maximize_animation_idle;
+    struct kywc_box maximize_animation_from;
 };
 
 struct view {

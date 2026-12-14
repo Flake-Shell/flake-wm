@@ -760,8 +760,14 @@ static void scene_decoration_render(struct ky_scene_node *node, int lx, int ly,
     }
     pixman_region32_translate(&render_region, -target->logical.x, -target->logical.y);
 
-    // try opengl render if opengl is used
-    if (gl_shader >= 0 && wlr_renderer_is_opengl(target->output->output->renderer)) {
+    /* A maximized title bar has no border, corners, or shadow to shade. */
+    static const int no_corners[4] = { 0 };
+    bool plain_title = deco->title_height > 0 && deco->border_thickness == 0 &&
+                       deco->shadow_width == 0 && !deco->surface_blurred &&
+                       memcmp(deco->round_corner_radius, no_corners, sizeof(no_corners)) == 0;
+    bool rendered_with_shader = false;
+    if (!plain_title && gl_shader >= 0 &&
+        wlr_renderer_is_opengl(target->output->output->renderer)) {
         if (gl_shader == 0) {
             struct ky_opengl_renderer *renderer =
                 ky_opengl_renderer_from_wlr_renderer(target->output->output->renderer);
@@ -772,6 +778,7 @@ static void scene_decoration_render(struct ky_scene_node *node, int lx, int ly,
             if (need_render) {
                 ky_scene_render_region(&clip_region, target);
                 scene_decoration_opengl_render(deco, lx, ly, target, &dst_box, &clip_region);
+                rendered_with_shader = true;
             }
         } else {
             gl_shader = -1;
@@ -816,7 +823,7 @@ static void scene_decoration_render(struct ky_scene_node *node, int lx, int ly,
         pixman_region32_fini(&surface);
     }
 
-    if (gl_shader > 0 || !need_render) {
+    if (rendered_with_shader || !need_render) {
         pixman_region32_fini(&render_region);
         pixman_region32_fini(&clip_region);
         return;

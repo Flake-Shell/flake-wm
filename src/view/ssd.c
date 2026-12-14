@@ -824,7 +824,8 @@ static void ssd_update_frame(struct ssd *ssd, uint32_t cause)
         ky_scene_decoration_set_round_corner_radius(frame, (int[4]){ bottom, top, bottom, top });
     }
 
-    if (cause & (SSD_UPDATE_CAUSE_CREATE | SSD_UPDATE_CAUSE_TRANSITION)) {
+    if (cause & (SSD_UPDATE_CAUSE_CREATE | SSD_UPDATE_CAUSE_TRANSITION |
+                 SSD_UPDATE_CAUSE_MAXIMIZE)) {
         struct view *tmp = view_from_kywc_view(view);
         int border = view->ssd & KYWC_SSD_BORDER ? theme->border_width : 0;
         int title = view->ssd & KYWC_SSD_TITLE
@@ -846,6 +847,9 @@ static void ssd_update_frame(struct ssd *ssd, uint32_t cause)
             shadow_off_y = ssd->shadow_offset_y;
         }
 
+        if (view->maximized && (title > 0 || border > 0)) {
+            shadow_width = 0;
+        }
         ky_scene_decoration_set_resize_width(frame, resize);
         ky_scene_decoration_set_margin(frame, title, border, shadow_width, shadow_off_x,
                                        shadow_off_y);

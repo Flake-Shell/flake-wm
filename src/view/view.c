@@ -483,10 +483,19 @@ void view_map(struct view *view)
     input_rebase_all_cursor();
 }
 
+static void view_cancel_maximize_animation(struct view *view)
+{
+    if (view->pending.maximize_animation_idle) {
+        wl_event_source_remove(view->pending.maximize_animation_idle);
+        view->pending.maximize_animation_idle = NULL;
+    }
+}
+
 void view_unmap(struct view *view)
 {
     struct kywc_view *kywc_view = &view->base;
     kywc_view->mapped = false;
+    view_cancel_maximize_animation(view);
 
     kywc_log(KYWC_DEBUG, "kywc_view %p unmap", kywc_view);
 
@@ -588,17 +597,31 @@ void view_configure(struct view *view, uint32_t serial)
     wl_event_source_timer_update(view->pending.configure_timeout, CONFIGURE_TIMEOUT_MS);
 }
 
+static void view_start_maximize_animation(void *data)
+{
+    struct view *view = data;
+    view->pending.maximize_animation_idle = NULL;
+    if (view->base.mapped && view->base.ssd != KYWC_SSD_NONE) {
+        view_add_scale_effect(view, SCALE_MAXIMIZE);
+    }
+}
+
 void view_configured(struct view *view)
 {
     struct kywc_view *kywc_view = &view->base;
 
-    if (view->pending.configure_action & VIEW_ACTION_FULLSCREEN) {
+    const bool scale = view->pending.configure_action &
+                       (VIEW_ACTION_FULLSCREEN | VIEW_ACTION_MAXIMIZE);
+    const bool decorated = kywc_view->ssd != KYWC_SSD_NONE;
+    if (scale && !decorated) {
         view_add_scale_effect(view, SCALE_MAXIMIZE);
+    }
+
+    if (view->pending.configure_action & VIEW_ACTION_FULLSCREEN) {
         wl_signal_emit_mutable(&kywc_view->events.fullscreen, NULL);
     }
 
     if (view->pending.configure_action & VIEW_ACTION_MAXIMIZE) {
-        view_add_scale_effect(view, SCALE_MAXIMIZE);
         wl_signal_emit_mutable(&kywc_view->events.maximize, NULL);
     }
 
@@ -614,6 +637,14 @@ void view_configured(struct view *view)
     if (view->pending.configure_action &
         (VIEW_ACTION_FULLSCREEN | VIEW_ACTION_TILE | VIEW_ACTION_MAXIMIZE)) {
         view_update_round_corner(view);
+    }
+
+    /* The surface's scene buffer is updated by a later commit listener. */
+    if (scale && decorated && !view->pending.maximize_animation_idle) {
+        view->pending.maximize_animation_from = view->pending.geometry;
+        view->pending.maximize_animation_idle =
+            wl_event_loop_add_idle(view_manager->server->event_loop, view_start_maximize_animation,
+                                   view);
     }
 
     if (view->pending.configure_timeout) {
@@ -668,6 +699,7 @@ static void view_proxies_destroy(struct view *view)
 
 void view_destroy(struct view *view)
 {
+    view_cancel_maximize_animation(view);
     struct kywc_view *kywc_view = &view->base;
     kywc_log(KYWC_DEBUG, "kywc_view %p destroy", kywc_view);
 
