@@ -3,8 +3,8 @@ bin/flakewm
 @sample %%ETCDIR%%/config.json.sample
 include/flakewm/libkywc.h
 lib/libflakewm-client.so
-lib/libflakewm-client.so.1
-lib/libflakewm-client.so.1.3.0
+lib/libflakewm-client.so.%%CLIENT_LIB_ABI%%
+lib/libflakewm-client.so.%%CLIENT_LIB_VERSION%%
 libdata/pkgconfig/flakewm-client.pc
 %%DATADIR%%/multitask/buttons/add-light.png
 %%DATADIR%%/multitask/buttons/add-light.svg

@@ -1,7 +1,6 @@
 PORTNAME=	flakewm
-DISTVERSION=	3.0.6
-DISTVERSIONSUFFIX=	-gxde5
-PORTREVISION=	4
+DISTVERSION=	3.0.8
+DISTVERSIONSUFFIX=	-gxde1
 CATEGORIES=	x11-wm wayland
 # FLAKEWM_SRC=/path/to/flake-wm builds that checkout (working tree included,
 # build/ left out) instead of the release tarball, like arch/PKGBUILD does.
@@ -67,6 +66,9 @@ USE_GL=		egl gbm glesv2
 USE_GNOME=	cairo glib20 librsvg2 pango
 USE_XORG=	pixman xcb
 USE_LDCONFIG=	yes
+# libkywc uses the CMake project version and its major component.
+PLIST_SUB+=	CLIENT_LIB_VERSION=${DISTVERSION} \
+		CLIENT_LIB_ABI=${DISTVERSION:C/\..*//}
 SUB_FILES=	pkg-message
 GLIB_SCHEMAS=	org.flakewm.peripherals-mouse.gschema.xml
 
