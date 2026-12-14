@@ -296,6 +296,7 @@ static void handle_server_terminate(struct wl_listener *listener, void *data)
         wl_event_source_remove(manager->transition.timer);
         manager->transition.timer = NULL;
     }
+    manager->transition.active = false;
 }
 
 static void handle_server_destroy(struct wl_listener *listener, void *data)

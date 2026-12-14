@@ -1175,7 +1175,10 @@ void PresentWindows::PaintItemChrome(PresentItem& item) {
 void PresentWindows::RefreshChrome() {
   painted_scale_ = output_->base.state.scale;
   for (const auto& item : items_) {
-    PaintItemChrome(*item);
+    // A card outlives its view while the overview closes.
+    if (item->view_alive) {
+      PaintItemChrome(*item);
+    }
   }
   UpdateFilterFrame();
 }
