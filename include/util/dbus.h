@@ -35,9 +35,9 @@ bool dbus_call_system_method(const char *service, const char *path, const char *
 bool dbus_call_method_str(const char *service, const char *path, const char *interface,
                           const char *method, const char *arg);
 
-/** Calls a session bus method with two string arguments and an optional reply handler. */
+/** Calls a session bus method with two strings. Set autostart to activate an absent service. */
 bool dbus_call_method_str2(const char *service, const char *path, const char *interface,
-                           const char *method, const char *arg1, const char *arg2,
+                           const char *method, const char *arg1, const char *arg2, bool autostart,
                            sd_bus_message_handler_t callback, void *data);
 
 /* Fire-and-forget call of a method that takes three string arguments. */

@@ -40,6 +40,10 @@
 #include "absl/log/log.h"
 #include "src/c_compact.h"
 
+extern "C" {
+#include "include/theme.h"
+}
+
 namespace flakewm {
 namespace shell {
 namespace {
@@ -590,8 +594,7 @@ struct PresentItem {
   ky_scene_rect* dim = nullptr;
   ky_scene_buffer* icon = nullptr;
   ky_scene_buffer* caption = nullptr;
-  ky_scene_buffer* close_background = nullptr;
-  ky_scene_buffer* close_glyph = nullptr;
+  ky_scene_buffer* close_button = nullptr;
   int caption_width = 0;
   int caption_height = 0;
   Box original;  ///< The window geometry.
@@ -669,6 +672,7 @@ class PresentWindows {
   view* PortalItem(size_t index, kywc_box* box) const;
 
  private:
+  static void HandleThemeUpdate(wl_listener* listener, void* data);
   static void HandleOutputDestroy(wl_listener* listener, void* data);
   static void HandleServerDestroy(wl_listener* listener, void* data);
   static void HandleItemViewDestroy(wl_listener* listener, void* data);
@@ -723,6 +727,7 @@ class PresentWindows {
                                           const Box& target);
   void DestroyContents(bool restore);
   void UpdateFilterFrame();
+  void PaintCloseButton(PresentItem& item);
   void Rebuild(const view* exclude);
 
   void SetOutput(output* screen);
@@ -748,7 +753,7 @@ class PresentWindows {
   ky_scene_tree* tree_ = nullptr;
   ky_scene_rect* backdrop_ = nullptr;
   ky_scene_rect* panel_dim_ = nullptr;
-  ky_scene_tree* filter_tree_ = nullptr;
+  ky_scene_buffer* filter_frame_ = nullptr;
   output* output_ = nullptr;
   kywc_box area_ = {};  ///< The usable area, output-local.
   kywc_box full_ = {};  ///< The whole output, output-local.
@@ -781,11 +786,14 @@ class PresentWindows {
   seat_touch_grab touch_grab_ = {};
   wl_listener output_destroy_ = {};
   wl_listener server_destroy_ = {};
+  wl_listener theme_update_ = {};
 };
 
 PresentWindows::PresentWindows(view_manager* manager) : manager_(manager) {
   output_destroy_.notify = HandleOutputDestroy;
   wl_list_init(&output_destroy_.link);
+  theme_update_.notify = HandleThemeUpdate;
+  wl_list_init(&theme_update_.link);
   server_destroy_.notify = HandleServerDestroy;
   wl_list_init(&server_destroy_.link);
   pointer_grab_.interface = &kPointerImpl;
@@ -806,6 +814,7 @@ PresentWindows::~PresentWindows() {
   if (enabled_ || closing_) {
     Teardown();
   }
+  wl_list_remove(&theme_update_.link);
   wl_list_remove(&server_destroy_.link);
   wl_list_remove(&output_destroy_.link);
   if (timer_ != nullptr) {
@@ -823,6 +832,7 @@ bool PresentWindows::Init() {
   // The timer and the grabs must be released before the display and the
   // event loop go away.
   wl_signal_add(&manager_->server->events.terminate, &server_destroy_);
+  theme_manager_add_update_listener(&theme_update_);
 
   // Without default key bindings the effect is still reachable by other
   // means.
@@ -993,48 +1003,18 @@ std::unique_ptr<PresentItem> PresentWindows::CreateItem(view* window,
     }
   }
 
-  // The close button: a Plasma-style rounded square with a close glyph.
   item->close_tree = ky_scene_tree_create(item->tree);
-  ky_scene_node_set_enabled(&item->close_tree->node, false);
-  float background_color[4] = {0.15f, 0.16f, 0.18f, 0.90f};
-  float border_color[4] = {0.75f, 0.76f, 0.78f, 0.35f};
-  draw_info background_info = {};
-  background_info.width = kCloseButtonSize;
-  background_info.height = kCloseButtonSize;
-  background_info.scale = 2.0f;
-  background_info.solid_rgba = background_color;
-  background_info.border_rgba = border_color;
-  background_info.border_width = 1;
-  background_info.border_mask = BORDER_MASK_ALL;
-  background_info.corner_mask = CORNER_MASK_ALL;
-  background_info.corner_radius = 6;
-  const Buffer background(painter_draw_buffer(&background_info));
-  item->close_background =
-      ky_scene_buffer_create(item->close_tree, background.get());
-  ky_scene_buffer_set_dest_size(item->close_background, kCloseButtonSize,
-                                kCloseButtonSize);
-
-  float white[4] = {kWhite[0], kWhite[1], kWhite[2], kWhite[3]};
-  draw_info glyph_info = {};
-  glyph_info.width = 4096;
-  glyph_info.height = 4096;
-  glyph_info.scale = 2.0f;
-  glyph_info.text = "✕";
-  glyph_info.font_size = 15;
-  glyph_info.font_rgba = white;
-  glyph_info.align = TEXT_ALIGN_CENTER;
-  glyph_info.auto_resize = AUTO_RESIZE_ONLY;
-  const Buffer glyph(painter_draw_buffer(&glyph_info));
-  item->close_glyph = ky_scene_buffer_create(item->close_tree, glyph.get());
-  if (glyph != nullptr) {
-    int glyph_width = 0;
-    int glyph_height = 0;
-    painter_buffer_get_dest_size(glyph.get(), &glyph_width, &glyph_height);
-    ky_scene_buffer_set_dest_size(item->close_glyph, glyph_width, glyph_height);
-    ky_scene_node_set_position(&item->close_glyph->node,
-                               (kCloseButtonSize - glyph_width) / 2,
-                               (kCloseButtonSize - glyph_height) / 2);
+  if (item->close_tree == nullptr) {
+    ky_scene_node_destroy(&item->tree->node);
+    return nullptr;
   }
+  item->close_button = ky_scene_buffer_create(item->close_tree, nullptr);
+  if (item->close_button == nullptr) {
+    ky_scene_node_destroy(&item->tree->node);
+    return nullptr;
+  }
+  ky_scene_node_set_enabled(&item->close_tree->node, false);
+  PaintCloseButton(*item);
 
   // The live thumbnail stands in for the real window tree while shown.
   if (window->tree->node.enabled) {
@@ -1123,9 +1103,9 @@ void PresentWindows::DestroyContents(bool restore) {
   }
   items_.clear();
   highlighted_ = -1;
-  if (filter_tree_ != nullptr) {
-    ky_scene_node_destroy(&filter_tree_->node);
-    filter_tree_ = nullptr;
+  if (filter_frame_ != nullptr) {
+    ky_scene_node_destroy(&filter_frame_->node);
+    filter_frame_ = nullptr;
   }
   if (restore) {
     for (view* window : restore_.Views()) {
@@ -1140,59 +1120,78 @@ void PresentWindows::DestroyContents(bool restore) {
   }
 }
 
-void PresentWindows::UpdateFilterFrame() {
-  if (filter_tree_ != nullptr) {
-    ky_scene_node_destroy(&filter_tree_->node);
-    filter_tree_ = nullptr;
+/// Paints the existing overview controls with the current Yunli theme.
+void PresentWindows::PaintCloseButton(PresentItem& item) {
+  theme* current = theme_manager_get_theme();
+  draw_info info = {};
+  info.width = kCloseButtonSize;
+  info.height = kCloseButtonSize;
+  info.scale = output_->base.state.scale;
+  info.solid_rgba = current->active_bg_color;
+  info.border_rgba = current->active_border_color;
+  info.border_width = 1;
+  info.border_mask = BORDER_MASK_ALL;
+  info.corner_mask = CORNER_MASK_ALL;
+  info.corner_radius = 6;
+  info.text = "✕";
+  info.font_size = 15;
+  info.font_rgba = current->active_text_color;
+  info.align = TEXT_ALIGN_CENTER;
+  const Buffer buffer(painter_draw_buffer(&info));
+  if (buffer != nullptr) {
+    ky_scene_buffer_set_buffer(item.close_button, buffer.get());
+    ky_scene_buffer_set_dest_size(item.close_button, info.width, info.height);
   }
-  if (filter_.empty()) {
+}
+
+void PresentWindows::UpdateFilterFrame() {
+  constexpr int kFilterPadding = 12;
+  if (filter_.empty() || area_.width <= 4 * kFilterPadding) {
+    if (filter_frame_ != nullptr) {
+      ky_scene_node_destroy(&filter_frame_->node);
+      filter_frame_ = nullptr;
+    }
     return;
   }
-  // The styled filter frame: "Filter:" and the typed text, 20 pt, at the top
-  // center of the screen, like upstream's updateFilterFrame.
-  const std::string text = "Filter:\n" + filter_;
-  float white[4] = {kWhite[0], kWhite[1], kWhite[2], kWhite[3]};
+  const std::string text = "Filter: " + filter_;
+  theme* current = theme_manager_get_theme();
+  const int font_size = std::max(current->font_size, 9);
+  int text_width = 0;
+  int text_height = 0;
+  painter_get_text_size(text.c_str(), current->font_name, font_size,
+                        &text_width, &text_height);
   draw_info info = {};
-  info.width = 4096;
-  info.height = 4096;
-  info.scale = 2.0f;
+  info.width = std::min(text_width + 2 * kFilterPadding,
+                        area_.width - 2 * kFilterPadding);
+  info.height = text_height + 2 * kFilterPadding;
+  info.scale = output_->base.state.scale;
   info.text = text.c_str();
-  info.font_size = 20;
-  info.font_rgba = white;
-  info.align = TEXT_ALIGN_LEFT;
-  info.auto_resize = AUTO_RESIZE_EXTEND;
+  info.font = current->font_name;
+  info.font_size = font_size;
+  info.font_rgba = current->active_text_color;
+  info.text_padding_left = kFilterPadding;
+  info.solid_rgba = current->active_bg_color;
+  info.border_rgba = current->active_border_color;
+  info.border_width = 1;
+  info.border_mask = BORDER_MASK_ALL;
+  info.corner_mask = CORNER_MASK_ALL;
+  info.corner_radius = 8;
   const Buffer buffer(painter_draw_buffer(&info));
   if (buffer == nullptr) {
     return;
   }
-  int width = 0;
-  int height = 0;
-  painter_buffer_get_dest_size(buffer.get(), &width, &height);
-  if (width <= 0 || height <= 0) {
-    return;
+  if (filter_frame_ == nullptr) {
+    filter_frame_ = ky_scene_buffer_create(tree_, buffer.get());
+    if (filter_frame_ == nullptr) {
+      return;
+    }
+  } else {
+    ky_scene_buffer_set_buffer(filter_frame_, buffer.get());
   }
-  filter_tree_ = ky_scene_tree_create(tree_);
-  ky_scene_node_set_position(&filter_tree_->node, area_.x + area_.width / 2,
+  ky_scene_node_set_position(&filter_frame_->node,
+                             area_.x + (area_.width - info.width) / 2,
                              area_.y + area_.height / 10);
-  float background_color[4] = {0.10f, 0.10f, 0.10f, 0.85f};
-  float border_color[4] = {0.8f, 0.8f, 0.8f, 0.25f};
-  draw_info background_info = {};
-  background_info.width = width;
-  background_info.height = height;
-  background_info.scale = 2.0f;
-  background_info.solid_rgba = background_color;
-  background_info.border_rgba = border_color;
-  background_info.border_width = 1;
-  background_info.border_mask = BORDER_MASK_ALL;
-  background_info.corner_mask = CORNER_MASK_ALL;
-  background_info.corner_radius = 8;
-  const Buffer background(painter_draw_buffer(&background_info));
-  ky_scene_buffer* background_node =
-      ky_scene_buffer_create(filter_tree_, background.get());
-  ky_scene_buffer_set_dest_size(background_node, width, height);
-  ky_scene_buffer* text_node =
-      ky_scene_buffer_create(filter_tree_, buffer.get());
-  ky_scene_buffer_set_dest_size(text_node, width, height);
+  ky_scene_buffer_set_dest_size(filter_frame_, info.width, info.height);
 }
 
 void PresentWindows::SetOutput(output* screen) {
@@ -1556,7 +1555,8 @@ void PresentWindows::ApplyItemVisuals(size_t index) {
     const auto [x, y] = CursorLocal();
     const bool tiny = 2 * kCloseButtonSize > item.target.w &&
                       2 * kCloseButtonSize > item.target.h;
-    show_close = !tiny && PointInBox(x, y, item.target);
+    show_close =
+        item.close_button->buffer && !tiny && PointInBox(x, y, item.target);
   }
   ky_scene_node_set_enabled(&item.close_tree->node, show_close);
   // The top right corner, 10 px inset: GXDE decorations close on the right.
@@ -1584,7 +1584,10 @@ int PresentWindows::Tick() {
   const double global = closing_ ? 0.0 : 1.0;
   decal_opacity_ = Approach(decal_opacity_, global, dt / kFadeDuration);
   backdrop_alpha_ =
-      Approach(backdrop_alpha_, global * kWallpaperDim, dt / kFadeDuration);
+      Approach(backdrop_alpha_,
+               global * std::lerp(kWallpaperDim, 0.58f,
+                                  theme_manager_get_theme()->dark_amount),
+               dt / kFadeDuration);
   panel_alpha_ = Approach(panel_alpha_, global * kPanelDim, dt / kFadeDuration);
   const float backdrop[4] = {0.0f, 0.0f, 0.0f,
                              static_cast<float>(backdrop_alpha_)};
@@ -1910,6 +1913,23 @@ void PresentWindows::Rebuild(const view* exclude) {
   elapsed_ms_ = 0;
   UpdateFilterFrame();
   output_schedule_frame(output_->wlr_output);
+}
+
+void PresentWindows::HandleThemeUpdate(wl_listener* /*listener*/, void* data) {
+  const auto* event = static_cast<const theme_update_event*>(data);
+  constexpr uint32_t kAppearanceMask =
+      static_cast<uint32_t>(THEME_UPDATE_MASK_TYPE) |
+      static_cast<uint32_t>(THEME_UPDATE_MASK_FONT) |
+      static_cast<uint32_t>(THEME_UPDATE_MASK_BORDER_COLOR) |
+      static_cast<uint32_t>(THEME_UPDATE_MASK_BACKGROUND_COLOR) |
+      static_cast<uint32_t>(THEME_UPDATE_MASK_TRANSITION);
+  if (instance->output_ == nullptr || !(event->update_mask & kAppearanceMask)) {
+    return;
+  }
+  for (const auto& item : instance->items_) {
+    instance->PaintCloseButton(*item);
+  }
+  instance->UpdateFilterFrame();
 }
 
 void PresentWindows::HandleOutputDestroy(wl_listener* /*listener*/,

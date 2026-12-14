@@ -22,8 +22,12 @@
 #include "render/renderer.h"
 #include "server.h"
 #include "theme_p.h"
+#include "src/shell/gxde/appearance/appearance.h"
+#include "util/time.h"
 
 #define FALLBACK_THEME_NAME "fallback"
+#define THEME_TRANSITION_MS 240
+#define THEME_TRANSITION_FRAME_MS 16
 
 static struct theme_manager *manager = NULL;
 static const char *fallback_icon_name = "fallback";
@@ -96,7 +100,7 @@ static struct widget_theme widget_dark = {
     .active_bg_color = { 37.0 / 255.0, 37.0 / 255.0, 37.0 / 255.0, 1.0 },
     .inactive_bg_color = { 37.0 / 255.0, 37.0 / 255.0, 37.0 / 255.0, 1.0 },
     .active_text_color = { 236.0 / 255.0, 235.0 / 255.0, 235.0 / 255.0, 1.0 },
-    .inactive_text_color = { 48.0 / 255.0, 48.0 / 255.0, 48.0 / 255.0, 1.0 },
+    .inactive_text_color = { 168.0 / 255.0, 168.0 / 255.0, 168.0 / 255.0, 1.0 },
     .active_shadow_color = { 0.0, 0.0, 0.0, 0.60 },
     .inactive_shadow_color = { 0.0, 0.0, 0.0, 0.25 },
     .accent_color = { 243.0 / 255, 34.0 / 255, 45.0 / 255, 1.0 },
@@ -147,6 +151,7 @@ static uint32_t theme_init(struct widget_theme *widget)
     /* use name and type from widget */
     theme->name = widget->name;
     theme->builtin = widget->builtin;
+    theme->dark_amount = widget->type == THEME_TYPE_DARK ? 1.0f : 0.0f;
 
     if (theme->type != widget->type) {
         theme->type = widget->type;
@@ -219,25 +224,77 @@ static uint32_t theme_init(struct widget_theme *widget)
     theme->shadow_offset_y = 20;
     theme->normal_radius = 8;
 
+    return mask;
+}
+
+static void theme_finish(struct theme *theme)
+{
     struct theme_buffer *buffer, *tmp;
     wl_list_for_each_safe(buffer, tmp, &theme->scaled_buffers, link) {
         wlr_buffer_drop(buffer->buffer);
         wl_list_remove(&buffer->link);
         free(buffer);
     }
-    theme->button_svg = widget->button_svg;
-
-    return mask;
 }
 
-static void theme_finish(struct theme *theme)
+static bool set_button_artwork(struct theme *theme, const char *svg)
 {
-    /* destroy all theme buffers */
-    struct theme_buffer *buffer, *tmp;
-    wl_list_for_each_safe(buffer, tmp, &theme->scaled_buffers, link) {
-        wlr_buffer_drop(buffer->buffer);
-        wl_list_remove(&buffer->link);
-        free(buffer);
+    if (theme->button_svg == svg) {
+        return false;
+    }
+    theme_finish(theme);
+    theme->button_svg = svg;
+    return true;
+}
+
+static void emit_theme_update(uint32_t mask)
+{
+    struct theme *theme = &manager->theme;
+    struct theme_update_event event = { .theme_type = theme->type, .update_mask = mask };
+    wl_signal_emit_mutable(&manager->events.update, &event);
+    if (theme->disable_transparency &&
+        (mask & (THEME_UPDATE_MASK_TYPE | THEME_UPDATE_MASK_BACKGROUND_COLOR |
+                 THEME_UPDATE_MASK_TRANSITION))) {
+        ky_scene_damage_whole(manager->server->scene);
+    }
+}
+
+/** Changes the glyph artwork when the active title switches text polarity. */
+static bool update_transition_artwork(struct theme *theme)
+{
+    const bool light_text = theme->active_text_color[0] > theme->active_bg_color[0];
+    return set_button_artwork(theme, light_text ? widget_dark.button_svg : widget_light.button_svg);
+}
+
+static int handle_transition_frame(void *data)
+{
+    struct theme_manager *state = data;
+    struct theme *theme = &state->theme;
+    const uint32_t elapsed = current_time_msec() - state->transition.started_at;
+    float progress = 1.0f;
+    uint32_t mask = THEME_UPDATE_MASK_TRANSITION;
+    if (elapsed < THEME_TRANSITION_MS &&
+        wl_event_source_timer_update(state->transition.timer, THEME_TRANSITION_FRAME_MS) == 0) {
+        progress = elapsed / (float)THEME_TRANSITION_MS;
+        progress = progress * progress * (3.0f - 2.0f * progress);
+    } else {
+        state->transition.active = false;
+        mask |= state->transition.final_mask;
+    }
+    theme_visual_apply(theme, &state->transition.from, &state->transition.to, progress);
+    if (update_transition_artwork(theme)) {
+        mask |= THEME_UPDATE_MASK_BUTTON_ARTWORK;
+    }
+    emit_theme_update(mask);
+    return 0;
+}
+
+static void handle_server_terminate(struct wl_listener *listener, void *data)
+{
+    wl_list_remove(&manager->server_terminate.link);
+    if (manager->transition.timer) {
+        wl_event_source_remove(manager->transition.timer);
+        manager->transition.timer = NULL;
     }
 }
 
@@ -267,6 +324,9 @@ static void handle_server_ready(struct wl_listener *listener, void *data)
     /* just read the icon name, may shortcut in set_icon_theme  */
     const char *icon_theme_name = theme_manager_read_icon_config(manager);
     theme_manager_set_icon_theme(icon_theme_name);
+    if (!manager->server->options.use_material_shell) {
+        gxde_appearance_init();
+    }
 }
 
 struct theme_manager *theme_manager_create(struct server *server)
@@ -283,6 +343,12 @@ struct theme_manager *theme_manager_create(struct server *server)
     manager->server = server;
     manager->server_ready.notify = handle_server_ready;
     wl_signal_add(&server->events.ready, &manager->server_ready);
+    manager->server_terminate.notify = handle_server_terminate;
+    wl_signal_add(&server->events.terminate, &manager->server_terminate);
+    if (!server->options.use_material_shell) {
+        manager->transition.timer =
+            wl_event_loop_add_timer(server->event_loop, handle_transition_frame, manager);
+    }
     manager->server_destroy.notify = handle_server_destroy;
     server_add_destroy_listener(server, &manager->server_destroy);
 
@@ -342,7 +408,7 @@ struct wlr_buffer *theme_buffer_load(struct theme *theme, float scale, enum them
     return buffer->buffer;
 }
 
-bool theme_manager_set_widget_theme(const char *name, enum theme_type type)
+static bool set_widget_theme(const char *name, enum theme_type type, bool save)
 {
     // fallback to builtin theme
     if (!name || !*name || !manager->load_widget_theme) {
@@ -355,6 +421,9 @@ bool theme_manager_set_widget_theme(const char *name, enum theme_type type)
     struct theme *current = &manager->theme;
     /* current theme is not changed */
     if (current->name && strcmp(current->name, name) == 0 && current->type == type) {
+        if (save) {
+            theme_manager_write_config(manager, type);
+        }
         return true;
     }
 
@@ -369,22 +438,50 @@ bool theme_manager_set_widget_theme(const char *name, enum theme_type type)
         return false;
     }
 
-    /* merge widget and global to theme */
+    /* Rebase on what was drawn, including when the previous fade is interrupted. */
+    const bool animate = manager->transition.timer && current->name && current->builtin &&
+                         widget->builtin && current->type != widget->type;
+    if (animate) {
+        theme_visual_capture(&manager->transition.from, current);
+    }
     uint32_t mask = theme_init(widget);
-    theme_manager_write_config(manager, type);
-
-    struct theme_update_event update_event = {
-        .theme_type = type,
-        .update_mask = mask,
-    };
-    wl_signal_emit_mutable(&manager->events.update, &update_event);
-
-    if (current->disable_transparency &&
-        (mask & (THEME_UPDATE_MASK_TYPE | THEME_UPDATE_MASK_BACKGROUND_COLOR))) {
-        ky_scene_damage_whole(manager->server->scene);
+    if (save) {
+        theme_manager_write_config(manager, type);
     }
 
+    if (animate &&
+        wl_event_source_timer_update(manager->transition.timer, THEME_TRANSITION_FRAME_MS) == 0) {
+        theme_visual_capture(&manager->transition.to, current);
+        manager->transition.started_at = current_time_msec();
+        manager->transition.final_mask = mask & ~THEME_UPDATE_MASK_TYPE;
+        manager->transition.active = true;
+        theme_visual_apply(current, &manager->transition.from, &manager->transition.to, 0.0f);
+        if (update_transition_artwork(current)) {
+            mask |= THEME_UPDATE_MASK_BUTTON_ARTWORK;
+        }
+        mask |= THEME_UPDATE_MASK_TRANSITION;
+    } else {
+        if (manager->transition.active) {
+            wl_event_source_timer_update(manager->transition.timer, 0);
+            manager->transition.active = false;
+        }
+        theme_finish(current);
+        current->button_svg = widget->button_svg;
+    }
+    emit_theme_update(mask);
     return true;
+}
+
+bool theme_manager_set_widget_theme(const char *name, enum theme_type type)
+{
+    return set_widget_theme(name, type, true);
+}
+
+void theme_manager_apply_desktop_type(enum theme_type type)
+{
+    if (manager && !manager->server->terminate) {
+        set_widget_theme(manager->theme.name, type, false);
+    }
 }
 
 bool theme_manager_set_font(const char *name, int size)
@@ -436,6 +533,12 @@ bool theme_manager_set_accent_color(int32_t color)
     theme->accent_color[1] = (float)((global->accent_color >> 8) & 0xff) / 255;
     theme->accent_color[2] = (float)(global->accent_color & 0xff) / 255;
     theme->accent_color[3] = 1.0;
+    if (manager->transition.active) {
+        memcpy(manager->transition.from.colors[THEME_VISUAL_ACCENT], theme->accent_color,
+               sizeof(theme->accent_color));
+        memcpy(manager->transition.to.colors[THEME_VISUAL_ACCENT], theme->accent_color,
+               sizeof(theme->accent_color));
+    }
 
     struct theme_update_event update_event = {
         .update_mask = THEME_UPDATE_MASK_ACCENT_COLOR,

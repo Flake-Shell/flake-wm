@@ -64,6 +64,7 @@ enum ssd_update_cause {
     SSD_UPDATE_CAUSE_ACTIVATE = 1 << 4,
     SSD_UPDATE_CAUSE_FULLSCREEN = 1 << 5,
     SSD_UPDATE_CAUSE_CREATE = 1 << 6,
+    SSD_UPDATE_CAUSE_TRANSITION = 1 << 7,
     SSD_UPDATE_CAUSE_ALL = (1 << 7) - 1,
 };
 
@@ -98,6 +99,7 @@ struct ssd_part {
     struct ky_scene_node *node;
 
     float scale;
+    enum button_state button_state;
 };
 
 struct ssd {
@@ -291,7 +293,9 @@ static void ssd_tooltip_handle_theme_update(struct wl_listener *listener, void *
 {
     struct ssd_tooltip *tooltip = wl_container_of(listener, tooltip, theme_update);
     struct theme_update_event *update_event = data;
-    int allowed_mask = THEME_UPDATE_MASK_FONT | THEME_UPDATE_MASK_BACKGROUND_COLOR |
+    int allowed_mask = THEME_UPDATE_MASK_TYPE | THEME_UPDATE_MASK_FONT |
+                       THEME_UPDATE_MASK_TRANSITION |
+                       THEME_UPDATE_MASK_BACKGROUND_COLOR |
                        THEME_UPDATE_MASK_CORNER_RADIUS | THEME_UPDATE_MASK_OPACITY |
                        THEME_UPDATE_MASK_SHADOW_COLOR;
     if (update_event->update_mask & allowed_mask) {
@@ -408,6 +412,7 @@ static uint32_t get_resize_type(struct ssd_part *part, double x, double y)
 
 static void ssd_part_set_button_buffer(struct ssd_part *part, enum button_state state)
 {
+    part->button_state = state;
     enum theme_buffer_type type = THEME_BUFFER_TYPE_BUTTON_MINIMIZE;
     if (part->type == SSD_BUTTON_MAXIMIZE) {
         type = part->ssd->kywc_view->maximized ? THEME_BUFFER_TYPE_BUTTON_RESTORE
@@ -819,7 +824,7 @@ static void ssd_update_frame(struct ssd *ssd, uint32_t cause)
         ky_scene_decoration_set_round_corner_radius(frame, (int[4]){ bottom, top, bottom, top });
     }
 
-    if (cause & SSD_UPDATE_CAUSE_CREATE) {
+    if (cause & (SSD_UPDATE_CAUSE_CREATE | SSD_UPDATE_CAUSE_TRANSITION)) {
         struct view *tmp = view_from_kywc_view(view);
         int border = view->ssd & KYWC_SSD_BORDER ? theme->border_width : 0;
         int title = view->ssd & KYWC_SSD_TITLE
@@ -954,7 +959,21 @@ static void handle_theme_update(struct wl_listener *listener, void *data)
 {
     struct ssd *ssd = wl_container_of(listener, ssd, theme_update);
     struct theme_update_event *update_event = data;
-    int allowed_mask = THEME_UPDATE_MASK_FONT | THEME_UPDATE_MASK_BACKGROUND_COLOR |
+    if (update_event->update_mask & THEME_UPDATE_MASK_TRANSITION) {
+        if (ssd->kywc_view->ssd & KYWC_SSD_TITLE) {
+            ssd_update_title_text(ssd, SSD_UPDATE_CAUSE_ACTIVATE);
+            if (update_event->update_mask & THEME_UPDATE_MASK_BUTTON_ARTWORK) {
+                for (int i = SSD_BUTTON_MINIMIZE; i <= SSD_BUTTON_CLOSE; i++) {
+                    struct ssd_part *part = &ssd->parts[i];
+                    ssd_part_set_button_buffer(part, part->button_state);
+                }
+            }
+        }
+        ssd_update_frame(ssd, SSD_UPDATE_CAUSE_ACTIVATE | SSD_UPDATE_CAUSE_TRANSITION);
+        return;
+    }
+    int allowed_mask = THEME_UPDATE_MASK_TYPE | THEME_UPDATE_MASK_FONT |
+                       THEME_UPDATE_MASK_BACKGROUND_COLOR |
                        THEME_UPDATE_MASK_BORDER_COLOR | THEME_UPDATE_MASK_CORNER_RADIUS |
                        THEME_UPDATE_MASK_SHADOW_COLOR;
     if (update_event->update_mask & allowed_mask) {

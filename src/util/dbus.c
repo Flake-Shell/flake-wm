@@ -447,14 +447,27 @@ bool dbus_call_method_str(const char *service, const char *path, const char *int
 }
 
 bool dbus_call_method_str2(const char *service, const char *path, const char *interface,
-                           const char *method, const char *arg1, const char *arg2,
+                           const char *method, const char *arg1, const char *arg2, bool autostart,
                            sd_bus_message_handler_t callback, void *data)
 {
     if (!context || !context->user) {
         return false;
     }
-    return sd_bus_call_method_async(context->user, NULL, service, path, interface, method, callback,
-                                    data, "ss", arg1, arg2) >= 0;
+
+    sd_bus_message *message = NULL;
+    int ret = sd_bus_message_new_method_call(context->user, &message, service, path, interface,
+                                             method);
+    if (ret >= 0) {
+        ret = sd_bus_message_set_auto_start(message, autostart);
+    }
+    if (ret >= 0) {
+        ret = sd_bus_message_append(message, "ss", arg1, arg2);
+    }
+    if (ret >= 0) {
+        ret = sd_bus_call_async(context->user, NULL, message, callback, data, 0);
+    }
+    sd_bus_message_unref(message);
+    return ret >= 0;
 }
 
 bool dbus_call_method_str3(const char *service, const char *path, const char *interface,

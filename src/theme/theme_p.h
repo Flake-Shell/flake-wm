@@ -6,6 +6,7 @@
 #define _THEME_P_H_
 
 #include "theme.h"
+#include "src/theme/transition.h"
 
 #define FALLBACK_ICON_THEME_NAME "hicolor"
 
@@ -89,9 +90,21 @@ struct theme_manager {
     } icon_impl;
 
     struct server *server;
+    struct {
+        struct theme_visual from, to;
+        struct wl_event_source *timer;
+        uint32_t started_at;
+        uint32_t final_mask;
+        bool active;
+    } transition;
+
     struct wl_listener server_ready;
+    struct wl_listener server_terminate;
     struct wl_listener server_destroy;
 };
+
+/** Applies a desktop appearance update without replacing the saved fallback. */
+void theme_manager_apply_desktop_type(enum theme_type type);
 
 bool theme_manager_config_init(struct theme_manager *manager);
 

@@ -390,6 +390,13 @@ Usage: kylin-wlcom [options] [command]
 
 `--emergency-term-keybind` binds Win+q to open a terminal and is not affected by `--no-default-keybind`.
 
+The default GXDE Shell follows the desktop appearance for server-side window
+decorations, Alt+Tab, Present Windows, and the workspace switcher. It uses
+the GXDE appearance service when it supplies a concrete theme, and the
+desktop portal's color-scheme preference otherwise. Its built-in light and
+dark themes transition over 240 ms, including in open switchers. Desktop
+appearance changes leave the saved compositor theme setting in place.
+
 `--use-material-shell` selects the Material Shell implementations for Alt+Tab, the workspace switcher (Win+Tab or Win+S), Present Windows (Win+A), and server-side window decorations. The Material SSD uses Material 3 tokens, a primary-color outline, and an automatically selected light or dark palette.
 
 

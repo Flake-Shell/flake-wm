@@ -57,6 +57,10 @@ enum theme_update_mask {
     THEME_UPDATE_MASK_SHADOW_COLOR = 1 << 8,
     /* disable_transparency changed */
     THEME_UPDATE_MASK_TRANSPARENCY = 1 << 9,
+    /* An intermediate frame of the desktop appearance transition. */
+    THEME_UPDATE_MASK_TRANSITION = 1 << 10,
+    /* Decoration artwork changed during an appearance transition. */
+    THEME_UPDATE_MASK_BUTTON_ARTWORK = 1 << 11,
 };
 
 struct server;
@@ -72,6 +76,8 @@ struct theme_update_event {
 struct theme {
     const char *name;
     enum theme_type type;
+    /* The drawable dark-mode amount, from light (0) to dark (1). */
+    float dark_amount;
     bool builtin;
 
     /* border color */

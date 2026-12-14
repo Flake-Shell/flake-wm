@@ -52,21 +52,20 @@
 struct window_switcher_colors {
     float background[4];
     float border[4];
-    float highlight[4];
 };
 
 static const struct window_switcher_colors light_colors = {
     .background = { 0.30f, 0.30f, 0.30f, 0.30f },
     .border = { 0.0f, 0.0f, 0.0f, 0.10f },
-    .highlight = { 1.0f / 255.0f, 189.0f / 255.0f, 1.0f, 1.0f },
 };
 
 static const struct window_switcher_colors dark_colors = {
     .background = { 24.0f / 255.0f * 0.72f, 24.0f / 255.0f * 0.72f, 24.0f / 255.0f * 0.72f,
                     0.72f },
     .border = { 0.16f, 0.16f, 0.16f, 0.16f },
-    .highlight = { 1.0f / 255.0f, 189.0f / 255.0f, 1.0f, 1.0f },
 };
+
+static const float highlight_color[4] = { 1.0f / 255.0f, 189.0f / 255.0f, 1.0f, 1.0f };
 
 struct switcher_item {
     struct window_switcher* switcher;
@@ -98,7 +97,6 @@ struct window_switcher {
     int height;
     bool enabled;
 
-    const struct window_switcher_colors* colors;
     struct output* output;
 
     struct seat_pointer_grab pointer_grab;
@@ -555,18 +553,22 @@ static void register_shortcut(const char* keybind, int* direction) {
 }
 
 static void apply_colors(void) {
-    ky_scene_rect_set_color(switcher->background, switcher->colors->border);
-    ky_scene_rect_set_color(switcher->inner_background, switcher->colors->background);
-    ky_scene_rect_set_color(switcher->highlight, switcher->colors->highlight);
+    const float dark = theme_manager_get_theme()->dark_amount;
+    float border[4], background[4];
+    for (size_t i = 0; i < 4; i++) {
+        border[i] = light_colors.border[i] + (dark_colors.border[i] - light_colors.border[i]) * dark;
+        background[i] = light_colors.background[i] +
+                        (dark_colors.background[i] - light_colors.background[i]) * dark;
+    }
+    ky_scene_rect_set_color(switcher->background, border);
+    ky_scene_rect_set_color(switcher->inner_background, background);
 }
 
 static void handle_theme_update(struct wl_listener* listener, void* data) {
     struct theme_update_event* event = data;
-    if (!(event->update_mask & THEME_UPDATE_MASK_TYPE)) {
-        return;
+    if (event->update_mask & (THEME_UPDATE_MASK_TYPE | THEME_UPDATE_MASK_TRANSITION)) {
+        apply_colors();
     }
-    switcher->colors = event->theme_type == THEME_TYPE_DARK ? &dark_colors : &light_colors;
-    apply_colors();
 }
 
 static void handle_server_destroy(struct wl_listener* listener, void* data) {
@@ -598,12 +600,11 @@ bool window_switcher_create(struct view_manager* view_manager) {
                             switcher);
     switcher->current = -1;
 
-    switcher->colors =
-        theme_manager_get_theme()->type == THEME_TYPE_DARK ? &dark_colors : &light_colors;
-    switcher->background = ky_scene_rect_create(switcher->tree, 0, 0, switcher->colors->border);
+    switcher->background = ky_scene_rect_create(switcher->tree, 0, 0, light_colors.border);
     switcher->inner_background =
-        ky_scene_rect_create(switcher->tree, 0, 0, switcher->colors->background);
-    switcher->highlight = ky_scene_rect_create(switcher->tree, 0, 0, switcher->colors->highlight);
+        ky_scene_rect_create(switcher->tree, 0, 0, light_colors.background);
+    switcher->highlight = ky_scene_rect_create(switcher->tree, 0, 0, highlight_color);
+    apply_colors();
 
     int popup_radius[4] = { POPUP_RADIUS, POPUP_RADIUS, POPUP_RADIUS, POPUP_RADIUS };
     int highlight_radius[4] = { HIGHLIGHT_RADIUS, HIGHLIGHT_RADIUS, HIGHLIGHT_RADIUS,

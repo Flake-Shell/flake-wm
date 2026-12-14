@@ -317,6 +317,7 @@ target_sources(flakewm PRIVATE
   theme/config.c
   theme/icon.c
   theme/theme.c
+  theme/transition.c
 )
 
 if(WLCOM_UKUI_THEME)
@@ -592,6 +593,7 @@ add_test(NAME material-overview-grid COMMAND material-overview-grid-test)
 add_test(NAME material-shell-option COMMAND flakewm --use-material-shell --version)
 
 target_sources(flakewm PRIVATE
+  shell/gxde/appearance/appearance.c
   shell/gxde/multitasking/multitask_view/multitask_view.cc
   shell/gxde/multitasking/launcher_interface/launcher_interface.cc
   shell/gxde/multitasking/present_windows/present_windows.cc
@@ -785,6 +787,25 @@ target_include_directories(text-input-state-test PRIVATE "${PROJECT_SOURCE_DIR}/
 target_link_libraries(text-input-state-test PRIVATE wlcom-protocols Wlroots::wlroots
   PkgConfig::WAYLAND_SERVER)
 add_test(NAME text-input-state COMMAND text-input-state-test)
+
+add_executable(theme-transition-test
+  "${PROJECT_SOURCE_DIR}/tests/theme-transition.c" theme/transition.c)
+target_include_directories(theme-transition-test PRIVATE
+  "${PROJECT_SOURCE_DIR}" "${PROJECT_SOURCE_DIR}/include")
+target_link_libraries(theme-transition-test PRIVATE PkgConfig::WAYLAND_SERVER m)
+add_test(NAME theme-transition COMMAND theme-transition-test)
+
+find_program(GXDE_APPEARANCE_DBUS_RUN_SESSION dbus-run-session)
+if(GXDE_APPEARANCE_DBUS_RUN_SESSION)
+  add_executable(gxde-appearance-test "${PROJECT_SOURCE_DIR}/tests/gxde-appearance.c"
+    shell/gxde/appearance/appearance.c)
+  target_include_directories(gxde-appearance-test PRIVATE
+    "${PROJECT_SOURCE_DIR}" "${PROJECT_SOURCE_DIR}/include")
+  target_link_libraries(gxde-appearance-test PRIVATE PkgConfig::SDBUS
+    PkgConfig::WAYLAND_SERVER PkgConfig::WLCOM_DEPS)
+  add_test(NAME gxde-appearance
+    COMMAND "${GXDE_APPEARANCE_DBUS_RUN_SESSION}" -- "$<TARGET_FILE:gxde-appearance-test>")
+endif()
 
 find_program(AI_INPUT_DBUS_RUN_SESSION dbus-run-session)
 if(AI_INPUT_DBUS_RUN_SESSION AND CMAKE_SYSTEM_NAME STREQUAL "Linux")

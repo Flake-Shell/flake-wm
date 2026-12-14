@@ -336,7 +336,7 @@ void material_theme_init(struct server *server, void (*redraw)(void))
     dbus_match_signal(PORTAL_SERVICE, PORTAL_PATH, PORTAL_SETTINGS, "SettingChanged",
                       handle_portal_setting, NULL);
     dbus_call_method_str2(PORTAL_SERVICE, PORTAL_PATH, PORTAL_SETTINGS, "Read",
-                          PORTAL_APPEARANCE, "color-scheme", handle_portal_read, NULL);
+                          PORTAL_APPEARANCE, "color-scheme", true, handle_portal_read, NULL);
 }
 
 const struct material_palette *material_theme_palette(void)

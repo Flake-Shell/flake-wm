@@ -16,8 +16,6 @@
 // This is NOT a vendored file, but a shim to allow Deepin KWin's multitask to
 // run on flakewm.
 
-#include "src/shell/shell_ui.h"
-
 #include <cairo.h>
 #include <drm_fourcc.h>
 #include <gio/gio.h>
@@ -27,6 +25,7 @@
 #include <wayland-util.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -40,6 +39,11 @@
 
 #include "src/c_compact.h"
 #include "src/shell/gxde/multitasking/multitask_assets.h"
+#include "src/shell/shell_ui.h"
+
+extern "C" {
+#include "include/theme.h"
+}
 
 namespace flakewm {
 namespace shell {
@@ -67,8 +71,12 @@ constexpr int kAnimationTickMs = 10;
 constexpr double kDragThresholdSquared = 100.0;
 
 constexpr float kTransparent[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-constexpr float kItemIdle[4] = {0.0f, 0.0f, 0.0f, 0.20f};
-constexpr float kItemHovered[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+constexpr float kDarkTray[4] = {0.058f, 0.058f, 0.058f, 0.40f};
+
+std::array<float, 4> ItemIdleColor() {
+  const float tint = 0.20f * theme_manager_get_theme()->dark_amount;
+  return {tint, tint, tint, 0.20f};
+}
 constexpr int kItemRadius[4] = {18, 18, 18, 18};
 constexpr const char* kShortcuts[] = {"Win+Tab:no", "Win+s:no"};
 
@@ -375,14 +383,15 @@ Buffer CreateRoundedCopy(wlr_buffer* source, int width, int height, int radius,
 
 Buffer CreateWorkspaceFrame(int width, int height, bool active) {
   float transparent[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-  float active_color[4] = {0.0f, 0.506f, 1.0f, 1.0f};
-  float inactive_color[4] = {1.0f, 1.0f, 1.0f, 0.20f};
+  theme* current = theme_manager_get_theme();
+  float inactive_color[4] = {1.0f, 1.0f, 1.0f,
+                             std::lerp(0.20f, 0.32f, current->dark_amount)};
   draw_info info = {};
   info.width = width;
   info.height = height;
   info.scale = 2.0f;
   info.solid_rgba = transparent;
-  info.border_rgba = active ? active_color : inactive_color;
+  info.border_rgba = active ? current->accent_color : inactive_color;
   info.border_width = active ? kWorkspaceHighlightWidth : kWorkspaceFrameWidth;
   info.border_mask = BORDER_MASK_ALL;
   info.corner_mask = CORNER_MASK_ALL;
@@ -568,6 +577,7 @@ class MultitaskView {
   void Toggle() { SetEnabled(!enabled_); }
 
  private:
+  static void HandleThemeUpdate(wl_listener* listener, void* data);
   static void HandleOutputDestroy(wl_listener* listener, void* data);
   static void HandleServerDestroy(wl_listener* listener, void* data);
   static void HandleItemViewDestroy(wl_listener* listener, void* data);
@@ -622,6 +632,7 @@ class MultitaskView {
   void CreateWindowItems(const kywc_box& area, int workspace_bar_height);
 
   void SetWorkspaceOpacity(double opacity);
+  void ApplyTheme();
   void SetItemHover(int index);
   void UpdateHover(double lx, double ly);
 
@@ -680,11 +691,14 @@ class MultitaskView {
   seat_keyboard_grab keyboard_grab_ = {};
   seat_touch_grab touch_grab_ = {};
   wl_listener server_destroy_ = {};
+  wl_listener theme_update_ = {};
 };
 
 MultitaskView::MultitaskView(view_manager* manager) : manager_(manager) {
   output_destroy_.notify = HandleOutputDestroy;
   wl_list_init(&output_destroy_.link);
+  theme_update_.notify = HandleThemeUpdate;
+  wl_list_init(&theme_update_.link);
   server_destroy_.notify = HandleServerDestroy;
   wl_list_init(&server_destroy_.link);
   pointer_grab_.interface = &kPointerImpl;
@@ -707,6 +721,7 @@ MultitaskView::~MultitaskView() {
   if (enabled_ || closing_ || output_ != nullptr) {
     Teardown();
   }
+  wl_list_remove(&theme_update_.link);
   wl_list_remove(&server_destroy_.link);
   wl_list_remove(&output_destroy_.link);
   if (animation_timer_ != nullptr) {
@@ -735,6 +750,7 @@ bool MultitaskView::Init() {
   // The timer and the grabs must be released before the display and the
   // event loop go away.
   wl_signal_add(&manager_->server->events.terminate, &server_destroy_);
+  theme_manager_add_update_listener(&theme_update_);
 
   // Without default key bindings the view is still reachable by other means.
   bool registered = kywc_key_binding_defaults_disabled();
@@ -781,9 +797,38 @@ wlr_buffer* MultitaskView::ReloadWallpaper() {
   return wallpaper_buffer_.get();
 }
 
+/// Refreshes the existing frames and hover outline without touching thumbnails.
+void MultitaskView::ApplyTheme() {
+  const workspace* current = workspace_manager_get_current();
+  for (const auto& item : workspaces_) {
+    const Buffer frame = CreateWorkspaceFrame(
+        item->geometry.width, item->geometry.height, item->desktop == current);
+    if (frame != nullptr) {
+      ky_scene_buffer_set_buffer(item->frame, frame.get());
+    }
+  }
+  for (size_t i = 0; i < items_.size(); ++i) {
+    const bool hovered = std::cmp_equal(i, hovered_item_);
+    ky_scene_rect_set_color(items_[i]->highlight,
+                            hovered ? theme_manager_get_theme()->accent_color
+                                    : ItemIdleColor().data());
+  }
+  SetWorkspaceOpacity(workspace_opacity_);
+  ScheduleFrame();
+}
+
 void MultitaskView::SetWorkspaceOpacity(double opacity) {
   const auto value = static_cast<float>(Clamp01(opacity));
   workspace_opacity_ = value;
+  const float dark = theme_manager_get_theme()->dark_amount;
+  const float backdrop[4] = {
+      0.0f, 0.0f, 0.0f, std::lerp(1.0f - kBrightness, 0.70f, dark) * value};
+  ky_scene_rect_set_color(backdrop_, backdrop);
+  const float tray_opacity = dark * value;
+  const float tray[4] = {
+      kDarkTray[0] * tray_opacity, kDarkTray[1] * tray_opacity,
+      kDarkTray[2] * tray_opacity, kDarkTray[3] * tray_opacity};
+  ky_scene_rect_set_color(workspace_bar_, tray);
   for (const auto& item : workspaces_) {
     ky_scene_buffer_set_opacity(item->wallpaper, value);
     ky_scene_buffer_set_opacity(item->buffer, value);
@@ -800,14 +845,15 @@ void MultitaskView::SetItemHover(int index) {
   }
   if (hovered_item_ >= 0) {
     const WindowItem& old = *items_[hovered_item_];
-    ky_scene_rect_set_color(old.highlight, kItemIdle);
+    ky_scene_rect_set_color(old.highlight, ItemIdleColor().data());
     ky_scene_node_set_enabled(&old.close_button->node, false);
     ky_scene_node_set_enabled(&old.top_button->node, false);
   }
   hovered_item_ = index;
   if (index >= 0) {
     const WindowItem& item = *items_[index];
-    ky_scene_rect_set_color(item.highlight, kItemHovered);
+    ky_scene_rect_set_color(item.highlight,
+                            theme_manager_get_theme()->accent_color);
     ky_scene_buffer_set_buffer(item.top_button, item.window->base.kept_above
                                                     ? top_active_icon_.get()
                                                     : top_icon_.get());
@@ -1015,9 +1061,6 @@ int MultitaskView::AnimationTick() {
     const double opacity =
         workspace_opacity_from_ + (1.0 - workspace_opacity_from_) * eased;
     SetWorkspaceOpacity(opacity);
-    const float backdrop[4] = {
-        0.0f, 0.0f, 0.0f, static_cast<float>((1.0f - kBrightness) * opacity)};
-    ky_scene_rect_set_color(backdrop_, backdrop);
   }
 
   if (progress >= 1.0) {
@@ -1031,8 +1074,6 @@ int MultitaskView::AnimationTick() {
       return 0;
     }
     SetWorkspaceOpacity(1.0);
-    const float backdrop[4] = {0.0f, 0.0f, 0.0f, 1.0f - kBrightness};
-    ky_scene_rect_set_color(backdrop_, backdrop);
     wl_event_source_timer_update(animation_timer_, 0);
   } else {
     wl_event_source_timer_update(animation_timer_, kAnimationTickMs);
@@ -1269,9 +1310,9 @@ void MultitaskView::CreateWindowItems(const kywc_box& area,
     item->tree = ky_scene_tree_create(tree_);
     ky_scene_node_set_position(&item->tree->node, target_x - kWindowBorderWidth,
                                target_y - kWindowBorderWidth);
-    item->highlight =
-        ky_scene_rect_create(item->tree, target_width + kWindowBorderWidth * 2,
-                             target_height + kWindowBorderWidth * 2, kItemIdle);
+    item->highlight = ky_scene_rect_create(
+        item->tree, target_width + kWindowBorderWidth * 2,
+        target_height + kWindowBorderWidth * 2, ItemIdleColor().data());
     ky_scene_node_set_radius(&item->highlight->node, kItemRadius);
     item->buffer = ky_scene_buffer_create(item->tree, nullptr);
     ky_scene_node_set_position(&item->buffer->node, kWindowBorderWidth,
@@ -1349,7 +1390,6 @@ bool MultitaskView::Show() {
   hovered_control_ = Control::kNone;
   pressed_control_ = Control::kNone;
   SetWorkspaceOpacity(0.0);
-  ky_scene_rect_set_color(backdrop_, kTransparent);
   ky_scene_node_set_enabled(&tree_->node, true);
   ScheduleFrame();
   return true;
@@ -1386,8 +1426,6 @@ void MultitaskView::FinishDropAnimation() {
     }
   }
   SetWorkspaceOpacity(1.0);
-  const float backdrop[4] = {0.0f, 0.0f, 0.0f, 1.0f - kBrightness};
-  ky_scene_rect_set_color(backdrop_, backdrop);
   StartAnimation(false);
 }
 
@@ -1551,6 +1589,17 @@ void MultitaskView::HandleOutputDestroy(wl_listener* /*listener*/,
   // it on.
   instance->SetOutput(nullptr);
   instance->Teardown();
+}
+
+void MultitaskView::HandleThemeUpdate(wl_listener* /*listener*/, void* data) {
+  const auto* event = static_cast<const theme_update_event*>(data);
+  constexpr uint32_t kAppearanceMask =
+      static_cast<uint32_t>(THEME_UPDATE_MASK_TYPE) |
+      static_cast<uint32_t>(THEME_UPDATE_MASK_ACCENT_COLOR) |
+      static_cast<uint32_t>(THEME_UPDATE_MASK_TRANSITION);
+  if (instance->output_ != nullptr && (event->update_mask & kAppearanceMask)) {
+    instance->ApplyTheme();
+  }
 }
 
 void MultitaskView::HandleServerDestroy(wl_listener* /*listener*/,
