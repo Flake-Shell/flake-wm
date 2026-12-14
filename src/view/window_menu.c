@@ -156,6 +156,9 @@ static void window_menu_set_enabled(struct window_menu *window_menu, bool enable
     ky_scene_node_raise_to_top(&manager->tree->node);
     wl_signal_add(&window_menu->view->base.events.destroy, &window_menu->view_destroy);
 
+    if (manager->use_material) {
+        material_style_window_menu(window_menu->root, manager->event_loop);
+    }
     window_menu_update(window_menu);
     menu_show_root(window_menu->root, window_menu->seat, window_menu->x, window_menu->y);
 }
@@ -192,9 +195,6 @@ static struct window_menu *window_menu_create(struct seat *seat)
     /* create the root menu: flat action list, in GXDE KWin order */
     window_menu->root = menu_create(manager->tree, NULL);
     menu_set_fade_enabled(window_menu->root, true);
-    if (manager->use_material) {
-        material_style_window_menu(window_menu->root, manager->event_loop);
-    }
 
     window_menu->minimize =
         menu_add_item(window_menu->root, tr("Minimize"), 0, window_menu_action, window_menu);
@@ -301,7 +301,9 @@ static void handle_material_theme_update(struct wl_listener *listener, void *dat
 {
     struct window_menu *window_menu;
     wl_list_for_each(window_menu, &manager->menus, link) {
-        material_style_window_menu(window_menu->root, manager->event_loop);
+        if (window_menu->enabled) {
+            material_style_window_menu(window_menu->root, manager->event_loop);
+        }
     }
 }
 

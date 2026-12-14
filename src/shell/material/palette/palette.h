@@ -34,6 +34,11 @@ struct material_palette {
 bool material_palette_generate(uint32_t primary, const char *variant, bool dark,
                                struct material_palette *palette);
 
+/// Interpolates opaque colors at a progress between zero and one.
+void material_palette_interpolate(const struct material_palette *from,
+                                  const struct material_palette *to, double progress,
+                                  struct material_palette *palette);
+
 #ifdef __cplusplus
 }
 #endif

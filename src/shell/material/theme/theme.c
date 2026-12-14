@@ -12,6 +12,7 @@
 #include "server.h"
 #include <theme.h>
 #include "util/dbus.h"
+#include "util/time.h"
 
 #define THEME_SERVICE "cc.charofstring.FlakeWM.MaterialTheme"
 #define THEME_PATH "/cc/charofstring/FlakeWM/MaterialTheme"
@@ -21,6 +22,8 @@
 #define PORTAL_PATH "/org/freedesktop/portal/desktop"
 #define PORTAL_SETTINGS "org.freedesktop.portal.Settings"
 #define PORTAL_APPEARANCE "org.freedesktop.appearance"
+#define PALETTE_DURATION_MS 240
+#define PALETTE_FRAME_MS 16
 
 enum color_mode { MODE_AUTO, MODE_LIGHT, MODE_DARK };
 static const char *const modes[] = { "auto", "light", "dark" };
@@ -33,11 +36,16 @@ static struct {
     bool running;
     uint32_t portal_scheme;
     struct material_palette palette;
+    struct material_palette transition_from;
+    struct material_palette transition_to;
+    uint32_t transition_start;
+    struct wl_event_source *transition_timer;
     struct config *config;
     struct dbus_object *object;
     GSettings *gnome;
     GSettings *deepin;
     struct wl_listener theme_update;
+    struct wl_listener terminate;
     struct wl_listener destroy;
     struct wl_signal changed;
     void (*redraw)(void);
@@ -99,12 +107,45 @@ static bool parse_mode(const char *name, enum color_mode *mode)
     return false;
 }
 
-static void announce_theme(void)
+/** Applies one visual frame without broadcasting a preferences change. */
+static void redraw_palette(void)
 {
     if (material.redraw) {
         material.redraw();
     }
     wl_signal_emit_mutable(&material.changed, NULL);
+}
+
+static int handle_palette_frame(void *data)
+{
+    uint32_t elapsed = current_time_msec() - material.transition_start;
+    if (elapsed >= PALETTE_DURATION_MS ||
+        wl_event_source_timer_update(material.transition_timer, PALETTE_FRAME_MS) < 0) {
+        material.palette = material.transition_to;
+    } else {
+        double progress = elapsed / (double)PALETTE_DURATION_MS;
+        progress = progress * progress * (3.0 - 2.0 * progress);
+        material_palette_interpolate(&material.transition_from, &material.transition_to,
+                                     progress, &material.palette);
+    }
+    redraw_palette();
+    return 0;
+}
+
+/** Redirects the transition from the last palette visible to the user. */
+static void set_target_palette(const struct material_palette *palette)
+{
+    if (memcmp(palette, &material.transition_to, sizeof(*palette)) != 0) {
+        material.transition_to = *palette;
+        material.transition_from = material.palette;
+        material.transition_start = current_time_msec();
+        if (!material.transition_timer ||
+            wl_event_source_timer_update(material.transition_timer, PALETTE_FRAME_MS) < 0) {
+            material.palette = *palette;
+            redraw_palette();
+        }
+    }
+
     if (material.object) {
         dbus_emit_signal(THEME_PATH, THEME_SERVICE, "ThemeChanged", "ussb",
                          material.primary, material.variant, modes[material.mode], material.dark);
@@ -117,10 +158,11 @@ static void refresh_auto(void)
         return;
     }
     bool dark = preferred_dark(MODE_AUTO);
+    struct material_palette palette;
     if (dark != material.dark &&
-        material_palette_generate(material.primary, material.variant, dark, &material.palette)) {
+        material_palette_generate(material.primary, material.variant, dark, &palette)) {
         material.dark = dark;
-        announce_theme();
+        set_target_palette(&palette);
     }
 }
 
@@ -191,20 +233,19 @@ static int set_theme(sd_bus_message *message, void *data, sd_bus_error *error)
         return sd_bus_error_set_const(error, SD_BUS_ERROR_INVALID_ARGS,
                                       "Expected a 24-bit RGB seed and a supported Material variant");
     }
-    if (material.primary != primary || strcmp(material.variant, variant) ||
-        material.mode != mode || material.dark != dark) {
+    if (material.running && (material.primary != primary || strcmp(material.variant, variant) ||
+        material.mode != mode || material.dark != dark)) {
         material.primary = primary;
         g_strlcpy(material.variant, variant, sizeof(material.variant));
         material.mode = mode;
         material.dark = dark;
-        material.palette = palette;
         if (material.config && json_object_is_type(material.config->json, json_type_object)) {
             json_object_object_add(material.config->json, "primary", json_object_new_int64(primary));
             json_object_object_add(material.config->json, "variant", json_object_new_string(variant));
             json_object_object_add(material.config->json, "mode", json_object_new_string(mode_name));
             config_manager_sync();
         }
-        announce_theme();
+        set_target_palette(&palette);
     }
     return sd_bus_reply_method_return(message, "");
 }
@@ -226,10 +267,20 @@ static json_object *setting(const char *name)
     return value ? value : json_object_object_get(material.config->sys_json, name);
 }
 
-static void handle_destroy(struct wl_listener *listener, void *data)
+/** Stops visual updates before the Wayland event loop is destroyed. */
+static void handle_terminate(struct wl_listener *listener, void *data)
 {
     material.running = false;
+    wl_list_remove(&material.terminate.link);
+    if (material.transition_timer) {
+        wl_event_source_remove(material.transition_timer);
+        material.transition_timer = NULL;
+    }
     wl_list_remove(&material.theme_update.link);
+}
+
+static void handle_destroy(struct wl_listener *listener, void *data)
+{
     wl_list_remove(&material.destroy.link);
     if (material.object) {
         dbus_unregister_object(material.object);
@@ -265,10 +316,15 @@ void material_theme_init(struct server *server, void (*redraw)(void))
     material.primary = primary;
     g_strlcpy(material.variant, variant, sizeof(material.variant));
 
+    material.transition_to = material.palette;
+    material.transition_timer =
+        wl_event_loop_add_timer(server->event_loop, handle_palette_frame, NULL);
     material.running = true;
     wl_signal_init(&material.changed);
     material.theme_update.notify = handle_theme_update;
     theme_manager_add_update_listener(&material.theme_update);
+    material.terminate.notify = handle_terminate;
+    wl_signal_add(&server->events.terminate, &material.terminate);
     material.destroy.notify = handle_destroy;
     server_add_destroy_listener(server, &material.destroy);
     dbus_match_signal(NULL, "/ca/desrt/dconf/Writer/user", "ca.desrt.dconf.Writer", "Notify",

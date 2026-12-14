@@ -16,10 +16,10 @@ struct wl_listener;
 /// Initializes theme preferences and calls redraw when the palette changes.
 void material_theme_init(struct server *server, void (*redraw)(void));
 
-/// Returns the current Material 3 palette.
+/// Returns the palette for the current animation frame.
 const struct material_palette *material_theme_palette(void);
 
-/// Registers a listener for effective theme changes.
+/// Registers a listener to repaint when the displayed palette changes.
 bool material_theme_add_update_listener(struct wl_listener *listener);
 
 /// Converts ARGB to straight-alpha RGBA for the compositor.

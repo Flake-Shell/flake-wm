@@ -345,10 +345,21 @@ static void ssd_tooltip_show(struct seat *seat, struct ssd_part *part, bool enab
     wl_event_source_timer_update(tooltip->timer, 10000);
 }
 
+/** Updates only the palette of a tooltip so its text and geometry stay stable. */
+static void ssd_tooltip_apply_palette(struct widget *widget)
+{
+    const struct material_palette *palette = material_theme_palette();
+    float background[4], foreground[4];
+    material_color_rgba(palette->inverse_surface, background);
+    material_color_rgba(palette->inverse_on_surface, foreground);
+    widget_set_background_color(widget, background);
+    widget_set_front_color(widget, foreground);
+    widget_update(widget, true);
+}
+
 static void ssd_tooltip_draw_widget(struct widget *widget, const char *text)
 {
     struct theme *theme = ssd_theme();
-    const struct material_palette *palette = material_theme_palette();
     int width = 0, height = 0;
     painter_get_text_size(text, theme->font_name, MATERIAL_TOOLTIP_FONT_SIZE, &width, &height);
 
@@ -356,14 +367,8 @@ static void ssd_tooltip_draw_widget(struct widget *widget, const char *text)
     widget_set_font(widget, theme->font_name, MATERIAL_TOOLTIP_FONT_SIZE);
     widget_set_max_size(widget, width + height + 16, height * 2);
     widget_set_auto_resize(widget, AUTO_RESIZE_EXTEND);
-
-    float background[4], foreground[4];
-    material_color_rgba(palette->inverse_surface, background);
-    material_color_rgba(palette->inverse_on_surface, foreground);
-    widget_set_background_color(widget, background);
-    widget_set_front_color(widget, foreground);
     widget_set_round_corner(widget, CORNER_MASK_ALL, MATERIAL_TOOLTIP_RADIUS);
-    widget_update(widget, true);
+    ssd_tooltip_apply_palette(widget);
 }
 
 static void ssd_tooltip_draw_widgets(struct ssd_tooltip *tooltip)
@@ -1436,18 +1441,30 @@ static void set_border_override(struct kywc_view *kywc_view, bool enabled, int w
     view_update_round_corner(view_from_kywc_view(kywc_view));
 }
 
-/** Applies the active palette to existing decorations and tooltips. */
+/** Repaints decoration colors without interrupting button hover or ripple. */
 static void redraw_material_ssd(void)
 {
     struct ssd *ssd;
     wl_list_for_each(ssd, &manager->ssds, link) {
-        if (ssd->created && ssd->kywc_view->ssd != KYWC_SSD_NONE) {
-            ssd_update_parts(ssd, SSD_UPDATE_CAUSE_ALL);
+        if (!ssd->created || ssd->kywc_view->ssd == KYWC_SSD_NONE) {
+            continue;
+        }
+        ssd_update_parts(ssd, SSD_UPDATE_CAUSE_ACTIVATE);
+        if (ssd->kywc_view->ssd & KYWC_SSD_TITLE) {
+            for (int i = SSD_BUTTON_MINIMIZE; i <= SSD_BUTTON_CLOSE; i++) {
+                struct ssd_part *part = &ssd->parts[i];
+                if (part->node->enabled) {
+                    ssd_part_set_button_buffer(part, part->button_state);
+                }
+            }
         }
     }
     struct ssd_tooltip *tooltip;
     wl_list_for_each(tooltip, &manager->tooltips, link) {
-        ssd_tooltip_draw_widgets(tooltip);
+        ssd_tooltip_apply_palette(tooltip->minimize);
+        ssd_tooltip_apply_palette(tooltip->maximize);
+        ssd_tooltip_apply_palette(tooltip->restore);
+        ssd_tooltip_apply_palette(tooltip->close);
     }
 }
 

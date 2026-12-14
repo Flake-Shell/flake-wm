@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 
 #include "src/shell/material/palette/palette.h"
 
@@ -72,6 +73,41 @@ int main() {
       material_palette_generate(0x6750a4, "unknown", false, &first)) {
     std::fputs("Invalid seed or variant behavior\n", stderr);
     return 1;
+  }
+  material_palette animated{};
+  material_palette_interpolate(&first, &second, 0.0, &animated);
+  if (std::memcmp(&animated, &first, sizeof(animated)) != 0) {
+    std::fputs("Palette transition did not start at its source\n", stderr);
+    return 1;
+  }
+  material_palette_interpolate(&first, &second, 0.5, &animated);
+  if (animated.primary == first.primary || animated.primary == second.primary ||
+      animated.surface_container == first.surface_container ||
+      animated.surface_container == second.surface_container) {
+    std::fputs("A seed change did not blend the accent and surface\n", stderr);
+    return 1;
+  }
+  material_palette_interpolate(&first, &second, 1.0, &animated);
+  if (std::memcmp(&animated, &second, sizeof(animated)) != 0) {
+    std::fputs("Palette transition did not reach its destination\n", stderr);
+    return 1;
+  }
+
+  material_palette dark{};
+  if (!material_palette_generate(0x6750a4, "tonal-spot", true, &dark)) {
+    return 1;
+  }
+  for (int frame = 1; frame < 100; ++frame) {
+    material_palette_interpolate(&first, &dark, frame / 100.0, &animated);
+    if (Contrast(animated.on_surface, animated.surface_container) < 4.5 ||
+        Contrast(animated.on_surface_variant, animated.surface_container_low) <
+            4.5 ||
+        Contrast(animated.on_secondary_container,
+                 animated.secondary_container) < 4.5 ||
+        Contrast(animated.inverse_on_surface, animated.inverse_surface) < 4.5) {
+      std::fputs("Foreground lost contrast during a mode change\n", stderr);
+      return 1;
+    }
   }
   return 0;
 }

@@ -79,7 +79,9 @@ Supported variants are `tonal-spot` (default), `content`, `expressive`,
 `fidelity`, `fruit-salad`, `monochrome`, `neutral`, `rainbow`, and
 `vibrant`. Use `light`, `dark`, or `auto` (default) for the mode. Auto
 follows the appearance portal, then the GNOME or Deepin appearance settings,
-then the compositor theme. Preferences are stored in the `material_shell`
+then the compositor theme. Palette changes animate over 240 ms, including
+automatic light and dark updates. The D-Bus preferences and `ThemeChanged`
+signal report the new setting as soon as it is accepted. Preferences are stored in the `material_shell`
 section of the FlakeWM configuration.
 
 ```sh
