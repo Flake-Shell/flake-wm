@@ -14,10 +14,8 @@
 // this program. If not, see <https://www.gnu.org/licenses/>.
 // -----------------------------------------------------------------------------
 // This is NOT a vendored file, but a compositor-native adapter of GXDE KWin's
-// Present Windows effect (ExposeAll, Win+A). Layout, decals and interaction
-// follow upstream deepin-kwin's presentwindows.cpp.
-
-#include "src/shell/shell_ui.h"
+// Material Shell Present Windows (Win+A), adapted from Deepin KWin.
+// Drag-and-drop portals use the original layout to avoid the portal panel.
 
 #include <glib.h>
 #include <linux/input-event-codes.h>
@@ -39,6 +37,10 @@
 
 #include "absl/log/log.h"
 #include "src/c_compact.h"
+#include "src/shell/material/icons/icons.h"
+#include "src/shell/material/present_windows/overview_grid.h"
+#include "src/shell/material/theme/theme.h"
+#include "src/shell/shell_ui.h"
 
 namespace flakewm {
 namespace shell {
@@ -54,21 +56,20 @@ constexpr double kLayoutMargin = 20.0;
 /// m_accuracy = PresentWindowsConfig::accuracy() * 20.
 constexpr double kLayoutAccuracy = 20.0;
 constexpr double kOverlapPad = 5.0;
-/// paintWindow: data.multiplyBrightness(interpolate(0.40, 1.0, highlight)).
-constexpr float kDimBrightness = 0.40f;
-/// Desktop windows settle at highlight 0.3, brightness 0.58, so dim 0.42.
-constexpr float kWallpaperDim = 0.42f;
-/// Panel windows are darkened to brightness 0.40.
-constexpr float kPanelDim = 0.60f;
-/// Decal render: 0.9 * data.opacity() * m_decalOpacity.
-constexpr float kDecalOpacity = 0.9f;
-/// The icon shader constant carries an extra * 0.75.
-constexpr float kIconOpacityFactor = 0.75f;
-constexpr int kIconSize = 64;
-constexpr int kCaptionPointSize = 12;
-/// Plasma.Button close button: units.iconSizes.medium, 10 px inset.
+constexpr double kOverviewOpacity = 0.85;
+constexpr double kPanelDim = 0.60;
+constexpr int kCardRadius = 16;
+constexpr int kCardOutline = 2;
+constexpr int kIconSize = 18;
+constexpr int kCaptionHeight = 32;
+constexpr int kCaptionInset = 8;
+constexpr int kCaptionPadding = 10;
+constexpr int kCaptionPointSize = 10;
 constexpr int kCloseButtonSize = 32;
-constexpr int kCloseButtonInset = 10;
+constexpr int kCloseButtonInset = 8;
+constexpr int kFilterHeight = 44;
+constexpr int kFilterWidth = 360;
+constexpr int kSearchMargin = 16;
 constexpr double kMinZoom = 1.05;
 constexpr double kMaxScaleCap = 2.0;
 /// The filter holds less than this many bytes.
@@ -79,7 +80,6 @@ constexpr double kLargeWindow = 300.0;
 constexpr int kFarEnd = 1000;
 
 constexpr float kTransparent[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-constexpr float kWhite[4] = {1.0f, 1.0f, 1.0f, 1.0f};
 constexpr char kEllipsis[] = "…";
 
 /// Drops a wlr_buffer reference.
@@ -94,13 +94,7 @@ struct GFree {
 };
 using GChars = std::unique_ptr<char, GFree>;
 
-/// A box in doubles, output-local.
-struct Box {
-  double x = 0.0;
-  double y = 0.0;
-  double w = 0.0;
-  double h = 0.0;
-};
+using Box = material::OverviewBox;
 
 double Clamp01(double value) { return std::clamp(value, 0.0, 1.0); }
 
@@ -405,14 +399,13 @@ void Layout(std::vector<Box>& targets, const kywc_box& area,
   }
 }
 
-/// Returns text, elided in the middle to max_width like upstream's
-/// Qt::ElideMiddle. Returns an empty string for no text.
 /// Returns a copy of a client string as valid UTF-8. X11 clients may set any
 /// bytes, and the GLib UTF-8 functions can read past the end of invalid input.
 GChars ValidUtf8(const char* text) {
   return GChars(g_utf8_make_valid(text != nullptr ? text : "", -1));
 }
 
+/// Fits a window title within the caption while retaining both ends.
 std::string ElideCaptionMiddle(const char* client_text, int max_width) {
   const GChars valid = ValidUtf8(client_text);
   const char* text = valid.get();
@@ -587,13 +580,12 @@ struct PresentItem {
   ky_scene_tree* tree = nullptr;
   ky_scene_tree* close_tree = nullptr;
   ky_scene_buffer* thumb = nullptr;
-  ky_scene_rect* dim = nullptr;
+  ky_scene_rect* frame = nullptr;
   ky_scene_buffer* icon = nullptr;
   ky_scene_buffer* caption = nullptr;
-  ky_scene_buffer* close_background = nullptr;
-  ky_scene_buffer* close_glyph = nullptr;
+  ky_scene_buffer* close_button = nullptr;
   int caption_width = 0;
-  int caption_height = 0;
+  int caption_icon_x = 0;
   Box original;  ///< The window geometry.
   Box target;    ///< Where the layout puts it.
   Box from;      ///< Where the animation starts.
@@ -627,6 +619,7 @@ void HandleThumbnailDestroy(wl_listener* listener, void* /*data*/) {
   wl_list_remove(&item->thumbnail_update.link);
   wl_list_remove(&item->thumbnail_destroy.link);
   item->window_thumbnail = nullptr;
+  ky_scene_buffer_set_buffer(item->thumb, nullptr);
 }
 
 /// Where the portal panel is, in layout coordinates.
@@ -670,6 +663,7 @@ class PresentWindows {
 
  private:
   static void HandleOutputDestroy(wl_listener* listener, void* data);
+  static void HandleThemeUpdate(wl_listener* listener, void* data);
   static void HandleServerDestroy(wl_listener* listener, void* data);
   static void HandleItemViewDestroy(wl_listener* listener, void* data);
   static int HandleTick(void* data);
@@ -722,6 +716,10 @@ class PresentWindows {
                                           const Box& original,
                                           const Box& target);
   void DestroyContents(bool restore);
+  /// Repaints chrome at the active output's fractional scale.
+  void PaintItemChrome(PresentItem& item);
+  void RefreshChrome();
+  void UpdateOutputGeometry();
   void UpdateFilterFrame();
   void Rebuild(const view* exclude);
 
@@ -763,7 +761,8 @@ class PresentWindows {
   wl_event_source* timer_ = nullptr;
   uint64_t last_ms_ = 0;
   double elapsed_ms_ = 0.0;
-  double decal_opacity_ = 0.0;
+  double chrome_opacity_ = 0.0;
+  float painted_scale_ = 0.0f;
   double backdrop_alpha_ = 0.0;
   double panel_alpha_ = 0.0;
   std::string filter_;
@@ -780,10 +779,13 @@ class PresentWindows {
   seat_keyboard_grab keyboard_grab_ = {};
   seat_touch_grab touch_grab_ = {};
   wl_listener output_destroy_ = {};
+  wl_listener theme_update_ = {};
   wl_listener server_destroy_ = {};
 };
 
 PresentWindows::PresentWindows(view_manager* manager) : manager_(manager) {
+  theme_update_.notify = HandleThemeUpdate;
+  wl_list_init(&theme_update_.link);
   output_destroy_.notify = HandleOutputDestroy;
   wl_list_init(&output_destroy_.link);
   server_destroy_.notify = HandleServerDestroy;
@@ -806,6 +808,7 @@ PresentWindows::~PresentWindows() {
   if (enabled_ || closing_) {
     Teardown();
   }
+  wl_list_remove(&theme_update_.link);
   wl_list_remove(&server_destroy_.link);
   wl_list_remove(&output_destroy_.link);
   if (timer_ != nullptr) {
@@ -823,6 +826,7 @@ bool PresentWindows::Init() {
   // The timer and the grabs must be released before the display and the
   // event loop go away.
   wl_signal_add(&manager_->server->events.terminate, &server_destroy_);
+  material_theme_add_update_listener(&theme_update_);
 
   // Without default key bindings the effect is still reachable by other
   // means.
@@ -951,101 +955,46 @@ std::unique_ptr<PresentItem> PresentWindows::CreateItem(view* window,
   ky_scene_node_set_position(&item->tree->node, RoundToInt(original.x),
                              RoundToInt(original.y));
 
+  item->frame = ky_scene_rect_create(item->tree, 0, 0, kTransparent);
   item->thumb = ky_scene_buffer_create(item->tree, nullptr);
+  item->caption = ky_scene_buffer_create(item->tree, nullptr);
+  item->icon = ky_scene_buffer_create(item->tree, nullptr);
+  item->close_tree = ky_scene_tree_create(item->tree);
+  if (item->frame == nullptr || item->thumb == nullptr ||
+      item->caption == nullptr || item->icon == nullptr ||
+      item->close_tree == nullptr) {
+    ky_scene_node_destroy(&item->tree->node);
+    return nullptr;
+  }
+  item->close_button = ky_scene_buffer_create(item->close_tree, nullptr);
+  if (item->close_button == nullptr) {
+    ky_scene_node_destroy(&item->tree->node);
+    return nullptr;
+  }
+  constexpr int kThumbnailCorners[4] = {kCardRadius, kCardRadius, kCardRadius,
+                                        kCardRadius};
+  constexpr int kFrameCorners[4] = {
+      kCardRadius + kCardOutline, kCardRadius + kCardOutline,
+      kCardRadius + kCardOutline, kCardRadius + kCardOutline};
+  ky_scene_node_set_radius(&item->thumb->node, kThumbnailCorners);
+  ky_scene_node_set_radius(&item->frame->node, kFrameCorners);
+  ky_scene_node_set_enabled(&item->close_tree->node, false);
   ky_scene_buffer_set_dest_size(item->thumb, RoundToInt(original.w),
                                 RoundToInt(original.h));
-  item->dim = ky_scene_rect_create(item->tree, RoundToInt(original.w),
-                                   RoundToInt(original.h), kTransparent);
+  PaintItemChrome(*item);
 
-  // The centered icon decal, 64 px like upstream's iconFrame. The buffer is
-  // borrowed from the theme icon cache, which owns the reference: dropping it
-  // here would leave the cache with a dangling pointer once the scene node
-  // releases its lock at teardown.
-  const float scale = output_->base.state.scale;
-  wlr_buffer* icon_buffer =
-      view_get_icon_buffer_by_size(window, kIconSize, scale);
-  item->icon = ky_scene_buffer_create(item->tree, icon_buffer);
-  ky_scene_buffer_set_dest_size(item->icon, kIconSize, kIconSize);
-
-  // The caption decal below the icon, white 12 pt, elided to the window
-  // width.
-  const std::string caption =
-      ElideCaptionMiddle(window->base.title, RoundToInt(target.w));
-  item->caption = ky_scene_buffer_create(item->tree, nullptr);
-  if (!caption.empty()) {
-    float white[4] = {kWhite[0], kWhite[1], kWhite[2], kWhite[3]};
-    draw_info info = {};
-    info.width = 4096;
-    info.height = 4096;
-    info.scale = 2.0f;
-    info.text = caption.c_str();
-    info.font_size = kCaptionPointSize;
-    info.font_rgba = white;
-    info.align = TEXT_ALIGN_CENTER;
-    info.auto_resize = AUTO_RESIZE_ONLY;
-    const Buffer caption_buffer(painter_draw_buffer(&info));
-    if (caption_buffer != nullptr) {
-      ky_scene_buffer_set_buffer(item->caption, caption_buffer.get());
-      painter_buffer_get_dest_size(caption_buffer.get(), &item->caption_width,
-                                   &item->caption_height);
-      ky_scene_buffer_set_dest_size(item->caption, item->caption_width,
-                                    item->caption_height);
-    }
-  }
-
-  // The close button: a Plasma-style rounded square with a close glyph.
-  item->close_tree = ky_scene_tree_create(item->tree);
-  ky_scene_node_set_enabled(&item->close_tree->node, false);
-  float background_color[4] = {0.15f, 0.16f, 0.18f, 0.90f};
-  float border_color[4] = {0.75f, 0.76f, 0.78f, 0.35f};
-  draw_info background_info = {};
-  background_info.width = kCloseButtonSize;
-  background_info.height = kCloseButtonSize;
-  background_info.scale = 2.0f;
-  background_info.solid_rgba = background_color;
-  background_info.border_rgba = border_color;
-  background_info.border_width = 1;
-  background_info.border_mask = BORDER_MASK_ALL;
-  background_info.corner_mask = CORNER_MASK_ALL;
-  background_info.corner_radius = 6;
-  const Buffer background(painter_draw_buffer(&background_info));
-  item->close_background =
-      ky_scene_buffer_create(item->close_tree, background.get());
-  ky_scene_buffer_set_dest_size(item->close_background, kCloseButtonSize,
-                                kCloseButtonSize);
-
-  float white[4] = {kWhite[0], kWhite[1], kWhite[2], kWhite[3]};
-  draw_info glyph_info = {};
-  glyph_info.width = 4096;
-  glyph_info.height = 4096;
-  glyph_info.scale = 2.0f;
-  glyph_info.text = "✕";
-  glyph_info.font_size = 15;
-  glyph_info.font_rgba = white;
-  glyph_info.align = TEXT_ALIGN_CENTER;
-  glyph_info.auto_resize = AUTO_RESIZE_ONLY;
-  const Buffer glyph(painter_draw_buffer(&glyph_info));
-  item->close_glyph = ky_scene_buffer_create(item->close_tree, glyph.get());
-  if (glyph != nullptr) {
-    int glyph_width = 0;
-    int glyph_height = 0;
-    painter_buffer_get_dest_size(glyph.get(), &glyph_width, &glyph_height);
-    ky_scene_buffer_set_dest_size(item->close_glyph, glyph_width, glyph_height);
-    ky_scene_node_set_position(&item->close_glyph->node,
-                               (kCloseButtonSize - glyph_width) / 2,
-                               (kCloseButtonSize - glyph_height) / 2);
-  }
-
-  // The live thumbnail stands in for the real window tree while shown.
-  if (window->tree->node.enabled) {
-    ky_scene_node_set_enabled(&window->tree->node, false);
-  }
-  item->window_thumbnail =
-      thumbnail_create_from_view(window, THUMBNAIL_DISABLE_SHADOW, 1.0f);
+  item->window_thumbnail = thumbnail_create_from_view(
+      window,
+      static_cast<uint32_t>(THUMBNAIL_DISABLE_SHADOW) |
+          static_cast<uint32_t>(THUMBNAIL_ENABLE_SECURITY) |
+          static_cast<uint32_t>(THUMBNAIL_FILTER_PREVIEW),
+      1.0f);
   if (item->window_thumbnail == nullptr) {
     ky_scene_node_destroy(&item->tree->node);
     return nullptr;
   }
+  // The live thumbnail stands in for the real tree while the overview is open.
+  ky_scene_node_set_enabled(&window->tree->node, false);
   item->view_alive = true;
   item->view_destroy.notify = HandleItemViewDestroy;
   wl_signal_add(&window->base.events.destroy, &item->view_destroy);
@@ -1098,7 +1047,17 @@ bool PresentWindows::CreateItems(const view* exclude) {
           << area.width << "x" << area.height << " full " << full_.width << "x"
           << full_.height;
   std::vector<Box> targets = original;
-  Layout(targets, area, full_);
+  if (portal_) {
+    Layout(targets, area, full_);
+  } else {
+    const int search_space =
+        std::min(kFilterHeight + 2 * kSearchMargin, area.height / 3);
+    material::LayoutOverview(targets,
+                             {static_cast<double>(area.x),
+                              static_cast<double>(area.y + search_space),
+                              static_cast<double>(area.width),
+                              static_cast<double>(area.height - search_space)});
+  }
 
   for (size_t i = 0; i < entries.size(); i++) {
     std::unique_ptr<PresentItem> item = CreateItem(
@@ -1140,59 +1099,137 @@ void PresentWindows::DestroyContents(bool restore) {
   }
 }
 
+void PresentWindows::PaintItemChrome(PresentItem& item) {
+  const float scale = output_->base.state.scale;
+  const material_palette& palette = *material_theme_palette();
+  float surface[4];
+  float foreground[4];
+  float outline[4];
+  material_color_rgba(palette.surface_container, surface);
+  material_color_rgba(palette.on_surface, foreground);
+  material_color_rgba(palette.outline_variant, outline);
+
+  item.caption_width = 0;
+  ky_scene_buffer_set_buffer(item.caption, nullptr);
+  ky_scene_buffer_set_buffer(item.icon, nullptr);
+  const int max_width = RoundToInt(item.target.w) - 2 * kCaptionInset;
+  if (max_width >= kCaptionHeight && item.target.h >= 2 * kCaptionHeight) {
+    // The theme icon cache owns this buffer. The scene takes its own lock.
+    wlr_buffer* icon =
+        view_get_icon_buffer_by_size(item.window, kIconSize, scale);
+    const int icon_space = icon != nullptr ? kIconSize + 8 : 0;
+    const int padding = 2 * kCaptionPadding + icon_space;
+    const std::string title =
+        ElideCaptionMiddle(item.window->base.title, max_width - padding);
+    int title_width = 0;
+    int title_height = 0;
+    painter_get_text_size(title.c_str(), nullptr, kCaptionPointSize,
+                          &title_width, &title_height);
+    if (!title.empty() || icon != nullptr) {
+      draw_info info = {};
+      info.width =
+          std::min(max_width, std::max(kCaptionHeight, title_width + padding));
+      info.height = kCaptionHeight;
+      info.scale = scale;
+      info.corner_mask = CORNER_MASK_ALL;
+      info.corner_radius = kCaptionHeight / 2.0f;
+      info.solid_rgba = surface;
+      info.border_rgba = outline;
+      info.border_mask = BORDER_MASK_ALL;
+      info.border_width = 1;
+      info.text = title.c_str();
+      info.font_size = kCaptionPointSize;
+      info.font_rgba = foreground;
+      info.text_padding_left = kCaptionPadding + icon_space;
+      const Buffer caption(painter_draw_buffer(&info));
+      if (caption != nullptr) {
+        item.caption_width = info.width;
+        item.caption_icon_x =
+            title.empty() ? (info.width - kIconSize) / 2 : kCaptionPadding;
+        ky_scene_buffer_set_buffer(item.caption, caption.get());
+        ky_scene_buffer_set_dest_size(item.caption, info.width, info.height);
+        ky_scene_buffer_set_buffer(item.icon, icon);
+        ky_scene_buffer_set_dest_size(item.icon, kIconSize, kIconSize);
+      }
+    }
+  }
+
+  material_color_rgba(palette.secondary_container, surface);
+  material_color_rgba(palette.on_secondary_container, foreground);
+  draw_info close = {};
+  close.width = kCloseButtonSize;
+  close.height = kCloseButtonSize;
+  close.scale = scale;
+  close.solid_rgba = surface;
+  close.corner_mask = CORNER_MASK_ALL;
+  close.corner_radius = kCloseButtonSize / 2.0f;
+  close.symbol_svg = material_symbol_svg(MATERIAL_SYMBOL_CLOSE);
+  close.symbol_rgba = foreground;
+  close.symbol_size = 18;
+  close.symbol_inset = -1;
+  const Buffer close_buffer(painter_draw_buffer(&close));
+  ky_scene_buffer_set_buffer(item.close_button, close_buffer.get());
+  ky_scene_buffer_set_dest_size(item.close_button, close.width, close.height);
+}
+
+void PresentWindows::RefreshChrome() {
+  painted_scale_ = output_->base.state.scale;
+  for (const auto& item : items_) {
+    PaintItemChrome(*item);
+  }
+  UpdateFilterFrame();
+}
+
 void PresentWindows::UpdateFilterFrame() {
   if (filter_tree_ != nullptr) {
     ky_scene_node_destroy(&filter_tree_->node);
     filter_tree_ = nullptr;
   }
-  if (filter_.empty()) {
+  if (filter_.empty() || area_.width < 80 ||
+      area_.height < 3 * (kFilterHeight + kSearchMargin)) {
     return;
   }
-  // The styled filter frame: "Filter:" and the typed text, 20 pt, at the top
-  // center of the screen, like upstream's updateFilterFrame.
-  const std::string text = "Filter:\n" + filter_;
-  float white[4] = {kWhite[0], kWhite[1], kWhite[2], kWhite[3]};
+  const material_palette& palette = *material_theme_palette();
+  float surface[4];
+  float foreground[4];
+  float outline[4];
+  material_color_rgba(palette.surface_container, surface);
+  material_color_rgba(
+      items_.empty() ? palette.on_surface_variant : palette.on_surface,
+      foreground);
+  material_color_rgba(palette.secondary, outline);
   draw_info info = {};
-  info.width = 4096;
-  info.height = 4096;
-  info.scale = 2.0f;
-  info.text = text.c_str();
-  info.font_size = 20;
-  info.font_rgba = white;
-  info.align = TEXT_ALIGN_LEFT;
-  info.auto_resize = AUTO_RESIZE_EXTEND;
+  info.width = std::min(kFilterWidth, area_.width - 32);
+  info.height = kFilterHeight;
+  info.scale = output_->base.state.scale;
+  info.solid_rgba = surface;
+  info.border_rgba = outline;
+  info.border_mask = BORDER_MASK_ALL;
+  info.border_width = 2;
+  info.corner_mask = CORNER_MASK_ALL;
+  info.corner_radius = kFilterHeight / 2.0f;
+  info.text = filter_.c_str();
+  info.font_size = 12;
+  info.font_rgba = foreground;
+  info.text_padding_left = 18;
   const Buffer buffer(painter_draw_buffer(&info));
   if (buffer == nullptr) {
     return;
   }
-  int width = 0;
-  int height = 0;
-  painter_buffer_get_dest_size(buffer.get(), &width, &height);
-  if (width <= 0 || height <= 0) {
+  filter_tree_ = ky_scene_tree_create(tree_);
+  if (filter_tree_ == nullptr) {
     return;
   }
-  filter_tree_ = ky_scene_tree_create(tree_);
-  ky_scene_node_set_position(&filter_tree_->node, area_.x + area_.width / 2,
-                             area_.y + area_.height / 10);
-  float background_color[4] = {0.10f, 0.10f, 0.10f, 0.85f};
-  float border_color[4] = {0.8f, 0.8f, 0.8f, 0.25f};
-  draw_info background_info = {};
-  background_info.width = width;
-  background_info.height = height;
-  background_info.scale = 2.0f;
-  background_info.solid_rgba = background_color;
-  background_info.border_rgba = border_color;
-  background_info.border_width = 1;
-  background_info.border_mask = BORDER_MASK_ALL;
-  background_info.corner_mask = CORNER_MASK_ALL;
-  background_info.corner_radius = 8;
-  const Buffer background(painter_draw_buffer(&background_info));
-  ky_scene_buffer* background_node =
-      ky_scene_buffer_create(filter_tree_, background.get());
-  ky_scene_buffer_set_dest_size(background_node, width, height);
-  ky_scene_buffer* text_node =
-      ky_scene_buffer_create(filter_tree_, buffer.get());
-  ky_scene_buffer_set_dest_size(text_node, width, height);
+  ky_scene_buffer* field = ky_scene_buffer_create(filter_tree_, buffer.get());
+  if (field == nullptr) {
+    ky_scene_node_destroy(&filter_tree_->node);
+    filter_tree_ = nullptr;
+    return;
+  }
+  ky_scene_node_set_position(&filter_tree_->node,
+                             area_.x + (area_.width - info.width) / 2,
+                             area_.y + kSearchMargin);
+  ky_scene_buffer_set_dest_size(field, info.width, info.height);
 }
 
 void PresentWindows::SetOutput(output* screen) {
@@ -1204,12 +1241,7 @@ void PresentWindows::SetOutput(output* screen) {
   }
 }
 
-bool PresentWindows::Show() {
-  SetOutput(input_current_output(input_manager_get_default_seat()));
-  if (output_ == nullptr) {
-    return false;
-  }
-
+void PresentWindows::UpdateOutputGeometry() {
   const kywc_box& geometry = output_->geometry;
   const kywc_box& usable = output_->usable_area;
   area_ = {usable.x - geometry.x, usable.y - geometry.y, usable.width,
@@ -1250,6 +1282,16 @@ bool PresentWindows::Show() {
   } else {
     ky_scene_node_set_enabled(&panel_dim_->node, false);
   }
+}
+
+bool PresentWindows::Show() {
+  SetOutput(input_current_output(input_manager_get_default_seat()));
+  if (output_ == nullptr) {
+    return false;
+  }
+
+  UpdateOutputGeometry();
+  painted_scale_ = output_->base.state.scale;
 
   if (!CreateItems(nullptr)) {
     DestroyContents(true);
@@ -1264,7 +1306,7 @@ bool PresentWindows::Show() {
   highlighted_ = ItemAt(x, y);
 
   elapsed_ms_ = 0;
-  decal_opacity_ = 0.0;
+  chrome_opacity_ = 0.0;
   backdrop_alpha_ = 0.0;
   panel_alpha_ = 0.0;
   ky_scene_node_set_enabled(&tree_->node, true);
@@ -1503,7 +1545,7 @@ void PresentWindows::ApplyItemVisuals(size_t index) {
   double zoomed_h = current.h;
   double tx = current.x;
   double ty = current.y;
-  if (!closing_ && item.highlight > 0.001) {
+  if (portal_ && !closing_ && item.highlight > 0.001) {
     const double t_scale = ZoomCapFor(item);
     const double growth_w = (t_scale - 1.0) * current.w * item.highlight;
     const double growth_h = (t_scale - 1.0) * current.h * item.highlight;
@@ -1522,44 +1564,54 @@ void PresentWindows::ApplyItemVisuals(size_t index) {
   }
   const int offset_x = RoundToInt(tx - current.x);
   const int offset_y = RoundToInt(ty - current.y);
+  const int width = RoundToInt(zoomed_w);
+  const int height = RoundToInt(zoomed_h);
   ky_scene_node_set_position(&item.thumb->node, offset_x, offset_y);
-  ky_scene_buffer_set_dest_size(item.thumb, RoundToInt(zoomed_w),
-                                RoundToInt(zoomed_h));
-  ky_scene_node_set_position(&item.dim->node, offset_x, offset_y);
-  ky_scene_rect_set_size(item.dim, RoundToInt(zoomed_w), RoundToInt(zoomed_h));
-  // multiplyBrightness(interpolate(0.40, 1.0, highlight)): a dim rect above
-  // the thumbnail, alpha 0.6 * (1 - highlight).
-  const float dim[4] = {
-      0.0f, 0.0f, 0.0f,
-      static_cast<float>((1.0 - kDimBrightness) * (1.0 - item.highlight))};
-  ky_scene_rect_set_color(item.dim, dim);
+  ky_scene_buffer_set_dest_size(item.thumb, width, height);
 
-  // The decals: 0.9 * opacity * decalOpacity, the icon an extra * 0.75.
-  const double decal = kDecalOpacity * item.opacity * decal_opacity_;
-  ky_scene_buffer_set_opacity(item.icon,
-                              static_cast<float>(decal * kIconOpacityFactor));
-  ky_scene_buffer_set_opacity(item.caption, static_cast<float>(decal));
-  ky_scene_node_set_position(&item.icon->node,
-                             RoundToInt(current.w / 2) - kIconSize / 2,
-                             RoundToInt(current.h / 2) - kIconSize / 2);
-  ky_scene_node_set_position(
-      &item.caption->node, RoundToInt(current.w / 2) - item.caption_width / 2,
-      RoundToInt(current.h / 2) + kIconSize - item.caption_height / 2);
+  const material_palette& palette = *material_theme_palette();
+  float frame[4];
+  const bool selected = !closing_ && std::cmp_equal(highlighted_, index);
+  material_color_rgba(selected ? palette.secondary : palette.outline_variant,
+                      frame);
+  const auto opacity = static_cast<float>(item.opacity * chrome_opacity_);
+  for (float& channel : frame) {
+    channel *= opacity;
+  }
+  ky_scene_rect_set_color(item.frame, frame);
+  ky_scene_rect_set_size(item.frame, width + 2 * kCardOutline,
+                         height + 2 * kCardOutline);
+  ky_scene_node_set_position(&item.frame->node, offset_x - kCardOutline,
+                             offset_y - kCardOutline);
+  ky_scene_buffer_set_opacity(item.thumb, static_cast<float>(item.opacity));
 
-  // The close button follows the zoomed box of the highlighted window. It
-  // shows only when the cursor is in its unzoomed target and the window is
-  // big enough, like upstream's updateCloseWindow.
+  const bool show_caption = item.caption_width > 0 &&
+                            width >= item.caption_width + 2 * kCaptionInset &&
+                            height >= kCaptionHeight + 2 * kCaptionInset;
+  ky_scene_node_set_enabled(&item.caption->node, show_caption);
+  ky_scene_node_set_enabled(&item.icon->node, show_caption);
+  if (show_caption) {
+    const int caption_x = offset_x + (width - item.caption_width) / 2;
+    const int caption_y = offset_y + height - kCaptionHeight - kCaptionInset;
+    ky_scene_buffer_set_opacity(item.caption, opacity);
+    ky_scene_buffer_set_opacity(item.icon, opacity);
+    ky_scene_node_set_position(&item.caption->node, caption_x, caption_y);
+    ky_scene_node_set_position(&item.icon->node,
+                               caption_x + item.caption_icon_x,
+                               caption_y + (kCaptionHeight - kIconSize) / 2);
+  }
+
+  // Show the close button only on a card that is selected and pointed at.
   item.close_box = {tx + zoomed_w - kCloseButtonSize - kCloseButtonInset,
                     ty + kCloseButtonInset, kCloseButtonSize, kCloseButtonSize};
   bool show_close = false;
-  if (!closing_ && !portal_ && std::cmp_equal(highlighted_, index)) {
+  if (selected && !portal_ && item.close_button->buffer != nullptr) {
     const auto [x, y] = CursorLocal();
-    const bool tiny = 2 * kCloseButtonSize > item.target.w &&
-                      2 * kCloseButtonSize > item.target.h;
+    const bool tiny = kCloseButtonSize + 2 * kCloseButtonInset > width ||
+                      kCloseButtonSize + 2 * kCloseButtonInset > height;
     show_close = !tiny && PointInBox(x, y, item.target);
   }
   ky_scene_node_set_enabled(&item.close_tree->node, show_close);
-  // The top right corner, 10 px inset: GXDE decorations close on the right.
   ky_scene_node_set_position(
       &item.close_tree->node,
       offset_x + RoundToInt(zoomed_w) - kCloseButtonSize - kCloseButtonInset,
@@ -1569,6 +1621,23 @@ void PresentWindows::ApplyItemVisuals(size_t index) {
 int PresentWindows::Tick() {
   if (!enabled_ && !closing_) {
     return 0;
+  }
+  const bool scale_changed = painted_scale_ != output_->base.state.scale;
+  const kywc_box& geometry = output_->geometry;
+  const kywc_box& usable = output_->usable_area;
+  const bool geometry_changed =
+      tree_->node.x != geometry.x || tree_->node.y != geometry.y ||
+      full_.width != geometry.width || full_.height != geometry.height ||
+      area_.x != usable.x - geometry.x || area_.y != usable.y - geometry.y ||
+      area_.width != usable.width || area_.height != usable.height;
+  if (geometry_changed) {
+    UpdateOutputGeometry();
+  }
+  if (geometry_changed && !closing_) {
+    painted_scale_ = output_->base.state.scale;
+    Rebuild(nullptr);
+  } else if (scale_changed) {
+    RefreshChrome();
   }
   // A portal has no pointer grab: track the hovered window here.
   if (portal_ && !closing_) {
@@ -1582,12 +1651,16 @@ int PresentWindows::Tick() {
 
   const double ease = Smoothstep(elapsed_ms_ / kMoveDuration);
   const double global = closing_ ? 0.0 : 1.0;
-  decal_opacity_ = Approach(decal_opacity_, global, dt / kFadeDuration);
+  chrome_opacity_ = Approach(chrome_opacity_, global, dt / kFadeDuration);
   backdrop_alpha_ =
-      Approach(backdrop_alpha_, global * kWallpaperDim, dt / kFadeDuration);
+      Approach(backdrop_alpha_, global * kOverviewOpacity, dt / kFadeDuration);
   panel_alpha_ = Approach(panel_alpha_, global * kPanelDim, dt / kFadeDuration);
-  const float backdrop[4] = {0.0f, 0.0f, 0.0f,
-                             static_cast<float>(backdrop_alpha_)};
+  float backdrop[4];
+  material_color_rgba(material_theme_palette()->surface_container_low,
+                      backdrop);
+  for (float& channel : backdrop) {
+    channel *= static_cast<float>(backdrop_alpha_);
+  }
   ky_scene_rect_set_color(backdrop_, backdrop);
   const float panel[4] = {0.0f, 0.0f, 0.0f, static_cast<float>(panel_alpha_)};
   ky_scene_rect_set_color(panel_dim_, panel);
@@ -1754,8 +1827,7 @@ bool PresentWindows::PointerButton(uint32_t button, bool pressed) {
       ActivateItem(hovered);
       SetEnabled(false);
     } else {
-      // The close button, or a right click on a window, closes it. The
-      // effect stays.
+      // The close button and right click leave the overview open.
       CloseItem(hovered);
     }
   } else if (button == BTN_LEFT) {
@@ -1881,8 +1953,7 @@ void PresentWindows::Rebuild(const view* exclude) {
   }
 
   DestroyContents(false);
-  if (!CreateItems(exclude)) {
-    // No windows are left, for example the last one was just closed.
+  if (!CreateItems(exclude) && filter_.empty()) {
     SetEnabled(false);
     return;
   }
@@ -1898,7 +1969,7 @@ void PresentWindows::Rebuild(const view* exclude) {
 
   // While filtering, highlight the first (top left) window, like
   // findFirstWindow. Else keep the highlighted window.
-  highlighted_ = 0;
+  highlighted_ = items_.empty() ? -1 : 0;
   if (filter_.empty() && highlighted_view != nullptr) {
     for (size_t i = 0; i < items_.size(); i++) {
       if (items_[i]->window == highlighted_view) {
@@ -1917,6 +1988,13 @@ void PresentWindows::HandleOutputDestroy(wl_listener* /*listener*/,
   instance->SetOutput(nullptr);
   if (instance->enabled_ || instance->closing_) {
     instance->Teardown();
+  }
+}
+
+void PresentWindows::HandleThemeUpdate(wl_listener* /*listener*/,
+                                       void* /*data*/) {
+  if (instance->output_ != nullptr) {
+    instance->RefreshChrome();
   }
 }
 

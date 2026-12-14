@@ -104,6 +104,9 @@ bool painter_buffer_redraw(struct wlr_buffer *buffer, struct draw_info *info);
 
 void painter_buffer_get_dest_size(struct wlr_buffer *buffer, int *width, int *height);
 
+/** Returns the raster scale used to paint the buffer's logical coordinates. */
+float painter_buffer_get_scale(struct wlr_buffer *buffer);
+
 void painter_buffer_write_to_file(struct wlr_buffer *buffer, const char *name);
 
 bool painter_buffer_encode_png(struct wlr_buffer *buffer, char **data, size_t *size);

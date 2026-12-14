@@ -82,16 +82,17 @@ static struct wlr_buffer *widget_paint_buffer(struct widget *widget, float scale
 static void widget_buffer_get_size(struct widget *widget, struct wlr_buffer *buffer,
                                    struct wlr_fbox *src, int *width, int *height)
 {
-    int w, h, scaled_w = buffer->width, scaled_h = buffer->height;
+    int w, h;
     painter_buffer_get_dest_size(buffer, &w, &h);
+    const double scale = painter_buffer_get_scale(buffer);
 
-    src->x = 0;
-    src->y = widget->hovered ? scaled_h / 2 : 0;
-    src->width = scaled_w;
-    src->height = widget->hoverable ? scaled_h / 2 : scaled_h;
-
+    /* The backing allocation rounds up. Crop using the painted row boundary. */
     *width = w;
     *height = widget->hoverable ? h / 2 : h;
+    src->x = 0;
+    src->width = w * scale;
+    src->height = *height * scale;
+    src->y = widget->hovered ? src->height : 0;
 }
 
 static void widget_set_buffer(struct widget *widget, struct wlr_buffer *buffer, bool redraw_only)

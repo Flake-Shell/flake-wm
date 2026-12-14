@@ -32,10 +32,13 @@
 enum {
     RESIZE_BORDER = 13,
     MATERIAL_FRAME_BORDER = 2,
-    MATERIAL_BUTTON_SIZE = 48,
+    MATERIAL_BUTTON_SIZE = 34,
+    MATERIAL_BUTTON_CENTER = MATERIAL_BUTTON_SIZE / 2,
+    MATERIAL_BUTTON_STATE_RADIUS = 14,
     MATERIAL_TITLE_HEIGHT = MATERIAL_BUTTON_SIZE,
-    MATERIAL_ICON_SIZE = 24,
-    MATERIAL_TITLE_INSET = 16,
+    MATERIAL_ICON_SIZE = 18,
+    MATERIAL_TITLE_INSET = 10,
+    MATERIAL_TITLE_ICON_GAP = 8,
     MATERIAL_SHADOW_RADIUS = 36,
     MATERIAL_SHADOW_OFFSET_Y = 6,
     MATERIAL_TOOLTIP_RADIUS = 4,
@@ -204,9 +207,17 @@ static struct theme *ssd_theme(void)
     style.layout_is_right_to_left = desktop->layout_is_right_to_left;
     style.ssd_need_maximize_button = desktop->ssd_need_maximize_button;
     style.font_name = "Roboto, Noto Sans, Sans";
-    style.font_size = 12;
-    style.title_height = MATERIAL_TITLE_HEIGHT;
-    style.subtitle_height = MATERIAL_TITLE_HEIGHT;
+    int font_size = desktop->font_size > 0 ? desktop->font_size : 9;
+    if (style.font_size != font_size) {
+        int text_height;
+        painter_get_text_size("fg", style.font_name, font_size, NULL, &text_height);
+        style.font_size = font_size;
+        style.title_height = text_height + 8;
+        if (style.title_height < MATERIAL_TITLE_HEIGHT) {
+            style.title_height = MATERIAL_TITLE_HEIGHT;
+        }
+        style.subtitle_height = style.title_height;
+    }
     style.button_width = MATERIAL_BUTTON_SIZE;
     style.icon_size = MATERIAL_ICON_SIZE;
     style.shadow_border = MATERIAL_SHADOW_RADIUS;
@@ -481,7 +492,7 @@ static uint32_t get_resize_type(struct ssd_part *part, double x, double y)
     return resize_edges;
 }
 
-/** Draws the 24 dp icon and circular state layer inside a 48 dp hit target. */
+/** Paints the button and its state layer within the same logical hit area. */
 static void ssd_part_set_button_buffer(struct ssd_part *part, enum button_state state)
 {
     const struct material_palette *palette = material_theme_palette();
@@ -507,7 +518,9 @@ static void ssd_part_set_button_buffer(struct ssd_part *part, enum button_state 
         uint32_t elapsed = current_time_msec() - part->ripple_start;
         double remaining = 1.0 - fmin(1.0, elapsed / (double)RIPPLE_EXPAND_MS);
         // Expand to the edge opposite the pointer, with an ease-out curve.
-        double extent = 20.0 + hypot(part->ripple_x - 24, part->ripple_y - 24);
+        double extent = MATERIAL_BUTTON_STATE_RADIUS +
+                        hypot(part->ripple_x - MATERIAL_BUTTON_CENTER,
+                              part->ripple_y - MATERIAL_BUTTON_CENTER);
         radius = ceil(3.0 + (extent - 3.0) * (1.0 - remaining * remaining * remaining));
         opacity = 100;
         if (part->ripple_released) {
@@ -524,12 +537,15 @@ static void ssd_part_set_button_buffer(struct ssd_part *part, enum button_state 
     const char *hover = state == BUTTON_STATE_HOVER && !part->ripple_timer ? "0.08" : "0";
     char svg[896];
     snprintf(svg, sizeof(svg),
-             "<svg xmlns='http://www.w3.org/2000/svg' width='48' height='48' viewBox='0 0 48 48'>"
-             "<defs><clipPath id='button'><circle cx='24' cy='24' r='20'/></clipPath></defs>"
-             "<circle cx='24' cy='24' r='20' fill='#%06x' opacity='%s'/>"
+             "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 %d %d'>"
+             "<defs><circle id='state' cx='%d' cy='%d' r='%d'/>"
+             "<clipPath id='button'><use href='#state'/></clipPath></defs>"
+             "<use href='#state' fill='#%06x' opacity='%s'/>"
              "<circle cx='%d' cy='%d' r='%u' fill='#%06x' opacity='0.%03u' "
              "clip-path='url(#button)'/></svg>",
-             icon, hover, part->ripple_x, part->ripple_y, radius, icon, opacity);
+             MATERIAL_BUTTON_SIZE, MATERIAL_BUTTON_SIZE, MATERIAL_BUTTON_CENTER,
+             MATERIAL_BUTTON_CENTER, MATERIAL_BUTTON_STATE_RADIUS, icon, hover,
+             part->ripple_x, part->ripple_y, radius, icon, opacity);
     struct draw_info info = {
         .width = MATERIAL_BUTTON_SIZE, .height = MATERIAL_BUTTON_SIZE, .scale = part->scale,
         .svg = svg,
@@ -581,8 +597,8 @@ static void ssd_press_button(struct ssd_part *part, struct seat *seat)
             wl_event_loop_add_timer(manager->event_loop, ssd_ripple_tick, part);
     }
     double x = seat->cursor->sx, y = seat->cursor->sy;
-    part->ripple_x = x >= 0 && x < MATERIAL_BUTTON_SIZE ? x : 24;
-    part->ripple_y = y >= 0 && y < MATERIAL_BUTTON_SIZE ? y : 24;
+    part->ripple_x = x >= 0 && x < MATERIAL_BUTTON_SIZE ? x : MATERIAL_BUTTON_CENTER;
+    part->ripple_y = y >= 0 && y < MATERIAL_BUTTON_SIZE ? y : MATERIAL_BUTTON_CENTER;
     part->ripple_start = current_time_msec();
     part->ripple_released = false;
     if (part->ripple_timer) {
@@ -782,9 +798,7 @@ static void ssd_part_set_icon_buffer(struct ssd_part *part)
         return;
     }
 
-    int width, height;
-    painter_buffer_get_dest_size(buf, &width, &height);
-    ky_scene_buffer_set_dest_size(buffer, width, height);
+    ky_scene_buffer_set_dest_size(buffer, MATERIAL_ICON_SIZE, MATERIAL_ICON_SIZE);
 }
 
 static void ssd_update_title_icon(struct ssd *ssd)
@@ -807,9 +821,10 @@ static void ssd_update_title_text(struct ssd *ssd, uint32_t cause)
 
     int title_height = tmp->parent ? theme->subtitle_height : theme->title_height;
     struct ky_scene_buffer *icon = ky_scene_buffer_from_node(ssd->parts[SSD_TITLE_ICON].node);
-    const int leading = MATERIAL_TITLE_INSET + (icon->buffer ? MATERIAL_ICON_SIZE + 16 : 0);
+    const int leading = MATERIAL_TITLE_INSET +
+                        (icon->buffer ? MATERIAL_ICON_SIZE + MATERIAL_TITLE_ICON_GAP : 0);
     const int trailing = (title_height - MATERIAL_BUTTON_SIZE) / 2 +
-                         ssd->button_count * MATERIAL_BUTTON_SIZE + 12;
+                         ssd->button_count * MATERIAL_BUTTON_SIZE + 8;
     int max_width = view->geometry.width - leading - trailing;
     /* no space left for title text */
     if (max_width <= 0) {

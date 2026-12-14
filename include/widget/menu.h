@@ -15,7 +15,9 @@ enum item_type {
     ITEM_TYPE_FLIP_DOWN,
 };
 
-/** Optional colors and layout for a menu. The font name must outlive the menu. */
+/** Optional colors and layout for a menu. The font name must outlive the menu.
+ * A zero font size follows the desktop theme. The item height is a minimum.
+ */
 struct menu_style {
     const char *font;
     struct wl_event_loop *ripple_loop;

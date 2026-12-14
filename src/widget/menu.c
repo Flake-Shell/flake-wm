@@ -113,6 +113,11 @@ static int menu_label_inset(const struct menu_style *style)
     return 2 * style->item_padding + style->checkmark_size;
 }
 
+static int menu_font_size(const struct menu_style *style, const struct theme *theme)
+{
+    return style && style->font_size > 0 ? style->font_size : theme->font_size;
+}
+
 static void menu_draw_item(struct menu_item *item, bool force)
 {
     if (!force && !item->redraw) {
@@ -161,7 +166,7 @@ static void menu_draw_item(struct menu_item *item, bool force)
     }
     widget_set_shortcut(item->content, item->shortcut);
     widget_set_font(item->content, style ? style->font : theme->font_name,
-                    style ? style->font_size : theme->font_size);
+                    menu_font_size(style, theme));
     widget_set_layout(item->content, theme->layout_is_right_to_left);
 
     uint32_t border_mask = item->separator ? BORDER_MASK_TOP : BORDER_MASK_NONE;
@@ -300,7 +305,7 @@ static void menu_render_items(struct menu *menu, bool force)
     struct theme *theme = theme_manager_get_theme();
     const struct menu_style *style = menu->styled ? &menu->style : NULL;
     const char *font = style ? style->font : theme->font_name;
-    int font_size = style ? style->font_size : theme->font_size;
+    int font_size = menu_font_size(style, theme);
     int max_width = 0, max_height = 0, max_shortcut_width = 0;
     int width = 0, height = 0, shortcut_width = 0, shortcut_height = 0;
     int item_count = 0;
@@ -346,7 +351,10 @@ static void menu_render_items(struct menu *menu, bool force)
     if (style && width < style->min_width) {
         width = style->min_width;
     }
-    height = style ? style->item_height : max_height + 8;
+    height = max_height + 8;
+    if (style && style->item_height > height) {
+        height = style->item_height;
+    }
 
     if (width != menu->width) {
         menu->width = width;

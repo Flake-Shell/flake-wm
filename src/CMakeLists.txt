@@ -583,6 +583,12 @@ target_include_directories(painter-jpeg-test PRIVATE
 target_link_libraries(painter-jpeg-test PRIVATE Wlroots::wlroots PkgConfig::WLCOM_DEPS)
 add_test(NAME painter-jpeg COMMAND painter-jpeg-test)
 
+add_executable(material-overview-grid-test
+  "${PROJECT_SOURCE_DIR}/tests/material-overview-grid.cc"
+  shell/material/present_windows/overview_grid.cc)
+target_include_directories(material-overview-grid-test PRIVATE "${PROJECT_SOURCE_DIR}")
+add_test(NAME material-overview-grid COMMAND material-overview-grid-test)
+
 add_test(NAME material-shell-option COMMAND flakewm --use-material-shell --version)
 
 target_sources(flakewm PRIVATE
@@ -592,6 +598,7 @@ target_sources(flakewm PRIVATE
   shell/material/alt_tab/window_switcher.c
   shell/material/icons/icons.c
   shell/material/workspace_switcher/multitask_view.cc
+  shell/material/present_windows/overview_grid.cc
   shell/material/present_windows/present_windows.cc
   shell/material/ssd/ssd.c
   shell/material/theme/theme.c

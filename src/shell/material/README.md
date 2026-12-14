@@ -18,14 +18,15 @@ entry points in this mode.
 ## Window decorations
 
 The Material SSD uses a 2 px primary-color outline and 12 px outer corners,
-inspired by the Husky Panel preferences window. It keeps a compact top app bar,
-tonal elevation, and icon buttons with a press ripple. The window menu uses the
-same palette and gives each actionable row a ripple clipped to that row.
+inspired by the Husky Panel preferences window. The title bar starts at 34
+logical pixels tall, with tonal elevation and icon buttons with a press ripple.
+The window menu starts at 32 logical pixels per row and clips the ripple to
+the active row. Both follow the desktop font size and make room for larger text.
+Their logical geometry is painted at the scale of the output displaying it.
 Window controls and menu actions use dynamically tinted
 [Material Symbols Rounded](../../../res/README.md#material-symbols-rounded).
 The split layout popup on maximize hover uses tonal cards and palette-based
 hover and press feedback.
-Present Windows retains its initial appearance.
 
 ## Alt+Tab
 
@@ -49,8 +50,17 @@ the expanded window previews, put its exact application ID in
 `security.preview_excluded_app_ids` in the FlakeWM configuration. Restart
 FlakeWM to reload the policy. An exclusion stays in effect for the lifetime
 of a matched window even if it changes its application ID. The rule applies
-to this overview. Applications still display on the desktop, and this
+to both the workspace and Present Windows overviews. Applications still display on the desktop, and this
 setting does not control screenshot or screen-sharing permissions.
+
+## Present Windows
+
+Win+A opens a centered grid of live window previews. The selected card has
+a tonal outline, and hovering shows a close button. Type to filter by title
+or application ID. Backspace edits the filter and Delete clears it. Use the
+arrow keys to move between cards, Enter to activate a window, and Escape to
+close the overview. Card controls and the search field use the active Material
+palette and follow the output's scale.
 
 ## Theme preferences
 

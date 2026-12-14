@@ -9,6 +9,7 @@
 #include "input/seat.h"
 #include "nls.h"
 #include "output.h"
+#include "theme.h"
 #include "view/action.h"
 #include "view/workspace.h"
 #include "src/shell/material/icons/icons.h"
@@ -48,6 +49,7 @@ struct window_menu_manager {
     struct wl_list menus;
     bool use_material;
     struct wl_listener material_theme_update;
+    struct wl_listener desktop_font_update;
     struct wl_listener output_configured;
     struct wl_listener server_destroy;
 };
@@ -273,12 +275,25 @@ void window_menu_show(struct view *view, struct seat *seat, int x, int y)
     window_menu_set_enabled(window_menu, true);
 }
 
-static void handle_output_configured(struct wl_listener *listener, void *data)
+static void hide_window_menus(void)
 {
-    /* disable all window menus when output configured */
     struct window_menu *window_menu;
     wl_list_for_each(window_menu, &manager->menus, link) {
         window_menu_set_enabled(window_menu, false);
+    }
+}
+
+static void handle_output_configured(struct wl_listener *listener, void *data)
+{
+    hide_window_menus();
+}
+
+static void handle_desktop_font_update(struct wl_listener *listener, void *data)
+{
+    const struct theme_update_event *event = data;
+    if (event->update_mask & THEME_UPDATE_MASK_FONT) {
+        /* The next opening recalculates the rows and fits the new font to the output. */
+        hide_window_menus();
     }
 }
 
@@ -295,6 +310,7 @@ static void handle_server_destroy(struct wl_listener *listener, void *data)
     wl_list_remove(&manager->server_destroy.link);
     wl_list_remove(&manager->output_configured.link);
     wl_list_remove(&manager->material_theme_update.link);
+    wl_list_remove(&manager->desktop_font_update.link);
 
     struct window_menu *menu, *tmp;
     wl_list_for_each_safe(menu, tmp, &manager->menus, link) {
@@ -322,9 +338,14 @@ bool window_menu_manager_create(struct view_manager *view_manager)
     wl_list_init(&manager->menus);
     manager->event_loop = view_manager->server->event_loop;
     wl_list_init(&manager->material_theme_update.link);
+    wl_list_init(&manager->desktop_font_update.link);
     if (view_manager->server->options.use_material_shell) {
         manager->material_theme_update.notify = handle_material_theme_update;
         manager->use_material = material_theme_add_update_listener(&manager->material_theme_update);
+        if (manager->use_material) {
+            manager->desktop_font_update.notify = handle_desktop_font_update;
+            theme_manager_add_update_listener(&manager->desktop_font_update);
+        }
     }
     manager->tree = ky_scene_tree_create(view_manager->layers[LAYER_POPUP].tree);
 

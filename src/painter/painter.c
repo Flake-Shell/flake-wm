@@ -181,6 +181,12 @@ void painter_buffer_get_dest_size(struct wlr_buffer *buffer, int *width, int *he
     }
 }
 
+float painter_buffer_get_scale(struct wlr_buffer *buffer)
+{
+    struct painter_buffer *buf = painter_buffer_from_wlr_buffer(buffer);
+    return buf ? buf->scale : 1.0f;
+}
+
 void painter_buffer_write_to_file(struct wlr_buffer *buffer, const char *name)
 {
     struct painter_buffer *buf = painter_buffer_from_wlr_buffer(buffer);
