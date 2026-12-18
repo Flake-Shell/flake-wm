@@ -812,8 +812,17 @@ if(GXDE_APPEARANCE_DBUS_RUN_SESSION)
     COMMAND "${GXDE_APPEARANCE_DBUS_RUN_SESSION}" -- "$<TARGET_FILE:gxde-appearance-test>")
 endif()
 
-find_program(AI_INPUT_DBUS_RUN_SESSION dbus-run-session)
-if(AI_INPUT_DBUS_RUN_SESSION AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+find_program(WLCOM_TEST_DBUS_RUN_SESSION dbus-run-session)
+if(WLCOM_TEST_DBUS_RUN_SESSION AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  add_executable(scene-buffer-import-test "${PROJECT_SOURCE_DIR}/tests/scene-buffer-import.c")
+  target_compile_definitions(scene-buffer-import-test PRIVATE _POSIX_C_SOURCE=200809L)
+  target_link_libraries(scene-buffer-import-test PRIVATE wlcom-client-protocol-xdg-shell
+    PkgConfig::WAYLAND_CLIENT)
+  add_test(NAME scene-buffer-import
+    COMMAND "${WLCOM_TEST_DBUS_RUN_SESSION}" -- sh "${PROJECT_SOURCE_DIR}/tests/run-scene-buffer-import.sh"
+      "$<TARGET_FILE:flakewm>" "$<TARGET_FILE:scene-buffer-import-test>")
+  set_tests_properties(scene-buffer-import PROPERTIES TIMEOUT 30)
+
   add_executable(ai-input-use-test "${PROJECT_SOURCE_DIR}/tests/ai-input-use.c")
   target_compile_definitions(ai-input-use-test PRIVATE _POSIX_C_SOURCE=200809L)
   target_link_libraries(ai-input-use-test PRIVATE wlcom-client-protocol-gxde-ai-input-use-v1
@@ -821,13 +830,13 @@ if(AI_INPUT_DBUS_RUN_SESSION AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     wlcom-client-protocol-wlr-virtual-pointer-v1
     PkgConfig::WAYLAND_CLIENT)
   add_test(NAME ai-input-use
-    COMMAND "${AI_INPUT_DBUS_RUN_SESSION}" -- sh "${PROJECT_SOURCE_DIR}/tests/run-ai-input-use.sh"
+    COMMAND "${WLCOM_TEST_DBUS_RUN_SESSION}" -- sh "${PROJECT_SOURCE_DIR}/tests/run-ai-input-use.sh"
       "$<TARGET_FILE:flakewm>" "$<TARGET_FILE:ai-input-use-test>" 1)
   add_test(NAME ai-input-use-disabled
-    COMMAND "${AI_INPUT_DBUS_RUN_SESSION}" -- sh "${PROJECT_SOURCE_DIR}/tests/run-ai-input-use.sh"
+    COMMAND "${WLCOM_TEST_DBUS_RUN_SESSION}" -- sh "${PROJECT_SOURCE_DIR}/tests/run-ai-input-use.sh"
       "$<TARGET_FILE:flakewm>" "$<TARGET_FILE:ai-input-use-test>" 0)
   add_test(NAME ai-input-use-revoke
-    COMMAND "${AI_INPUT_DBUS_RUN_SESSION}" -- sh "${PROJECT_SOURCE_DIR}/tests/run-ai-input-use.sh"
+    COMMAND "${WLCOM_TEST_DBUS_RUN_SESSION}" -- sh "${PROJECT_SOURCE_DIR}/tests/run-ai-input-use.sh"
       "$<TARGET_FILE:flakewm>" "$<TARGET_FILE:ai-input-use-test>" revoke)
   set_tests_properties(ai-input-use ai-input-use-disabled ai-input-use-revoke PROPERTIES TIMEOUT 30)
 endif()

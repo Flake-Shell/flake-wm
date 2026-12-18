@@ -143,35 +143,8 @@ static void set_buffer_with_surface_state(struct ky_scene_buffer *scene_buffer,
 
         ky_scene_buffer_set_buffer_with_damage(scene_buffer, &surface->buffer->base,
                                                &surface->buffer_damage);
-    } else if (surface->current.buffer && wlr_surface_has_buffer(surface)) {
-        /**
-         * DMA-BUF client
-         * Use the raw buffer directly. Wlroots 0.17.4-ok does NOT wrap DMA-BUF
-         * in client buffer.
-         * 
-         * Take a lock so that the client does not release it before we
-         * composite.
-         *
-         * Pass the client's buffer damage, exactly like the wl_shm path above
-         * does. Without it set_buffer_with_damage() falls through to its "no
-         * damage" branch and repaints the whole surface every commit, so a
-         * region the client never touched (a static title bar next to an
-         * animating widget) still gets re-sampled from a buffer whose GPU
-         * writes may not have landed, and flickers.
-         * --------------------------------------------------------------------
-         * DMA-BUF客户端
-         * 直接使用raw buffer。Wlroots 0.17.4-ok并不会将DMA-BUF包进客户端buffer。
-         *
-         * 执行锁定以确保客户端在我们合成之前不会提前释放buffer。
-         *
-         * 需要和上面的wl_shm路径一样传入客户端的buffer damage。否则
-         * set_buffer_with_damage()会落到它的「无damage」分支，导致每次commit都整面
-         * 重绘；于是客户端根本没有改动的区域(比如动画控件旁边那条静止的标题栏)也会
-         * 被重新采样，而此时该buffer的GPU写入可能尚未完成，就会闪。
-         */
-        ky_scene_buffer_set_buffer_with_damage(scene_buffer, surface->current.buffer,
-                                               &surface->buffer_damage);
     } else {
+        /* A detach or a failed upload must both clear the previous image. */
         ky_scene_buffer_set_buffer(scene_buffer, NULL);
     }
 
@@ -185,40 +158,21 @@ static void set_buffer_with_surface_state(struct ky_scene_buffer *scene_buffer,
 }
 
 /**
- * Transitional release lifetime guard. Keep the merger alive until the raw
- * source buffer is released, rather than until its client wrapper is released.
- * This does NOT itself guarantee completion of asynchronous GPU reads. Sample
- * events additionally hold the raw source until OpenGL/Vulkan/KMS completion.
- * This avoids the unchecked sync-file merger error paths in wlroots 0.20.2.
- * Hardware-path validation remains incomplete (WLR_UPGRADE.md).
- * Clients without an explicit release point are a no-op in the wlroots helper.
+ * Keep the release merger alive until the raw buffer is released. Output
+ * sample events hold the raw buffer through OpenGL, Vulkan, or KMS completion.
  */
-static void scene_surface_signal_release(struct ky_scene_surface *surface)
+static void scene_surface_signal_release(struct wlr_surface *surface)
 {
-    if (!(surface->surface->current.committed & WLR_SURFACE_STATE_BUFFER)) {
+    /* wlroots holds the raw buffer throughout the commit signal, even when
+     * uploading it failed. Only register a release for this commit's buffer. */
+    struct wlr_buffer *buffer = surface->current.buffer;
+    if (!buffer) {
         return;
     }
-    struct wlr_buffer *buffer = surface->buffer->buffer;
-    if (buffer == NULL) {
-        return;
-    }
-
     struct wlr_linux_drm_syncobj_surface_v1_state *state =
-        wlr_linux_drm_syncobj_v1_get_surface_state(surface->surface);
-    if (state == NULL) {
-        return;
-    }
-
-    /* A client wrapper can be released while its DMA-BUF source is still in
-     * use by KMS or a texture. Match the source lifetime (upstream 128cd07e),
-     * not the wrapper lifetime. Sample-time completion holds extend the raw
-     * buffer lifetime across asynchronous GPU work; this guard alone is not enough. */
-    struct wlr_client_buffer *client_buffer = wlr_client_buffer_get(buffer);
-    if (client_buffer) {
-        buffer = client_buffer->source;
-    }
-    if (buffer && !wlr_linux_drm_syncobj_v1_state_signal_release_with_buffer(state, buffer)) {
-        wl_client_post_no_memory(wl_resource_get_client(surface->surface->resource));
+        wlr_linux_drm_syncobj_v1_get_surface_state(surface);
+    if (state && !wlr_linux_drm_syncobj_v1_state_signal_release_with_buffer(state, buffer)) {
+        wl_client_post_no_memory(wl_resource_get_client(surface->resource));
     }
 }
 
@@ -255,7 +209,7 @@ static void handle_scene_surface_surface_commit(struct wl_listener *listener, vo
 
     set_buffer_with_surface_state(scene_buffer, surface->surface);
     scene_surface_update_alpha(surface);
-    scene_surface_signal_release(surface);
+    scene_surface_signal_release(surface->surface);
 
     // If the surface has requested a frame done event, honour that. The
     // frame_callback_list will be populated in this case. We should only

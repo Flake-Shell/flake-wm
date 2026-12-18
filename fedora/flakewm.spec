@@ -80,7 +80,7 @@ BuildRequires:  pkgconfig(xwayland)
 Requires:       xorg-x11-server-Xwayland
 
 # wlroots 以静态库形式编进 flakewm ・ wlroots is built from libs/wlroots and linked statically.
-Provides:       bundled(wlroots) = 0.20.2
+Provides:       bundled(wlroots) = 0.20.3
 
 # 系统库过旧时 CMake 才会构建私有副本，放在 %%{_libdir}/flakewm，不能对外提供
 # CMake only builds private copies into %%{_libdir}/flakewm when the system ones

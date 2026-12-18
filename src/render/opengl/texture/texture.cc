@@ -103,10 +103,17 @@ bool UpdateFromBuffer(wlr_texture* wlr_texture, wlr_buffer* buffer,
   }
 
   ky_egl_context prev_ctx = {};
-  ky_egl_make_current(texture->renderer->egl, &prev_ctx);
+  if (!ky_egl_make_current(texture->renderer->egl, &prev_ctx)) {
+    wlr_buffer_end_data_ptr_access(buffer);
+    return false;
+  }
   ky_opengl_push_debug(texture->renderer);
 
   glBindTexture(GL_TEXTURE_2D, texture->tex);
+  // Rows in formats such as RGB565 can start at any byte offset.
+  GLint alignment = 0;
+  glGetIntegerv(GL_UNPACK_ALIGNMENT, &alignment);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
 
   int rects_len = 0;
   const pixman_box32_t* rects = pixman_region32_rectangles(damage, &rects_len);
@@ -127,6 +134,7 @@ bool UpdateFromBuffer(wlr_texture* wlr_texture, wlr_buffer* buffer,
   glPixelStorei(GL_UNPACK_ROW_LENGTH_EXT, 0);
   glPixelStorei(GL_UNPACK_SKIP_PIXELS_EXT, 0);
   glPixelStorei(GL_UNPACK_SKIP_ROWS_EXT, 0);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, alignment);
 
   glBindTexture(GL_TEXTURE_2D, 0);
 
@@ -254,6 +262,12 @@ GLint InternalFormat(const ky_opengl_renderer& renderer,
   return internal_format;
 }
 
+/// Frees a texture that has a renderer link but no GL objects yet.
+void FreeUnfinishedTexture(ky_opengl_texture* texture) {
+  wl_list_remove(&texture->link);
+  std::free(texture);
+}
+
 /// Creates a mutable texture from pixels. Returns nullptr if it cannot.
 wlr_texture* TextureFromPixels(wlr_renderer* wlr_renderer, uint32_t drm_format,
                                uint32_t stride, uint32_t width, uint32_t height,
@@ -287,7 +301,10 @@ wlr_texture* TextureFromPixels(wlr_renderer* wlr_renderer, uint32_t drm_format,
   texture->drm_format = fmt->drm_format;
 
   ky_egl_context prev_ctx = {};
-  ky_egl_make_current(renderer->egl, &prev_ctx);
+  if (!ky_egl_make_current(renderer->egl, &prev_ctx)) {
+    FreeUnfinishedTexture(texture);
+    return nullptr;
+  }
   ky_opengl_push_debug(renderer);
 
   glGenTextures(1, &texture->tex);
@@ -295,12 +312,16 @@ wlr_texture* TextureFromPixels(wlr_renderer* wlr_renderer, uint32_t drm_format,
 
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  GLint alignment = 0;
+  glGetIntegerv(GL_UNPACK_ALIGNMENT, &alignment);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
   glPixelStorei(GL_UNPACK_ROW_LENGTH_EXT,
                 static_cast<GLint>(stride / fmt->bytes_per_block));
   glTexImage2D(GL_TEXTURE_2D, 0, InternalFormat(*renderer, *fmt),
                static_cast<GLsizei>(width), static_cast<GLsizei>(height), 0,
                fmt->gl_format, fmt->gl_type, data);
   glPixelStorei(GL_UNPACK_ROW_LENGTH_EXT, 0);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, alignment);
 
   glBindTexture(GL_TEXTURE_2D, 0);
 
@@ -308,12 +329,6 @@ wlr_texture* TextureFromPixels(wlr_renderer* wlr_renderer, uint32_t drm_format,
   ky_egl_restore_context(&prev_ctx);
 
   return &texture->wlr_texture;
-}
-
-/// Frees a texture that has a renderer link but no GL objects yet.
-void FreeUnfinishedTexture(ky_opengl_texture* texture) {
-  wl_list_remove(&texture->link);
-  std::free(texture);
 }
 
 /// Reads one pixel in the middle of a freshly imported texture and logs it.
@@ -363,7 +378,10 @@ wlr_texture* TextureFromDmabuf(wlr_renderer* wlr_renderer,
   texture->has_alpha = fmt == nullptr || fmt->has_alpha;
 
   ky_egl_context prev_ctx = {};
-  ky_egl_make_current(renderer->egl, &prev_ctx);
+  if (!ky_egl_make_current(renderer->egl, &prev_ctx)) {
+    FreeUnfinishedTexture(texture);
+    return nullptr;
+  }
 
   bool external_only = false;
   texture->image =

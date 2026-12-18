@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: GPL-1.0-or-later
 
 #define _POSIX_C_SOURCE 200809L
-#include <float.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -59,7 +58,6 @@ static const char *const atom_map[ATOM_LAST] = {
     [KDE_NET_WM_STATE_SKIP_SWITCHER] = "_KDE_NET_WM_STATE_SKIP_SWITCHER",
 
     [NET_WM_ICON] = "_NET_WM_ICON",
-    [NET_WM_WINDOW_OPACITY] = "_NET_WM_WINDOW_OPACITY",
 
     [KDE_NET_WM_APPMENU_SERVICE_NAME] = "_KDE_NET_WM_APPMENU_SERVICE_NAME",
     [KDE_NET_WM_APPMENU_OBJECT_PATH] = "_KDE_NET_WM_APPMENU_OBJECT_PATH",
@@ -403,7 +401,7 @@ static void wake_xwm(void *data)
     if (!connection || xcb_connection_has_error(connection)) {
         return;
     }
-    /* wlroots 0.20.2 association can buffer events while reading properties.
+    /* XWM association can buffer events while reading properties.
      * Its zero-mask event-loop check no longer drains those events. Request a
      * harmless asynchronous reply to make the XWM socket readable again; never
      * consume XWM events ourselves or wait synchronously here. */
@@ -687,34 +685,6 @@ int xwayland_read_wm_icon(xcb_window_t window_id)
     return 1;
 }
 
-int xwayland_read_wm_window_opacity(xcb_window_t window_id)
-{
-    xcb_get_property_cookie_t cookie =
-        xcb_get_property(xwayland->xcb_conn, 0, window_id, xwayland->atoms[NET_WM_WINDOW_OPACITY],
-                         XCB_ATOM_CARDINAL, 0, 1);
-    xcb_get_property_reply_t *reply = xcb_get_property_reply(xwayland->xcb_conn, cookie, NULL);
-    if (!reply) {
-        return 0;
-    }
-    /* An absent property restores the default. A failed/malformed read must
-     * not be confused with deletion. */
-    float opacity = 1.0f;
-    if (reply->type == XCB_ATOM_CARDINAL && reply->value_len == 1 && reply->format == 32) {
-        uint32_t *value = xcb_get_property_value(reply);
-        opacity = (double)value[0] / UINT32_MAX;
-    } else if (reply->type != XCB_ATOM_NONE) {
-        free(reply);
-        return 0;
-    }
-    free(reply);
-
-    if (!xwayland_unmanaged_set_opacity(xwayland, window_id, opacity)) {
-        return xwayland_view_set_opacity(xwayland, window_id, opacity);
-    }
-
-    return 1;
-}
-
 static char* xwayland_read_string_property(xcb_window_t window_id, xcb_atom_t property) {
     xcb_get_property_cookie_t cookie =
         xcb_get_property(xwayland->xcb_conn, false, window_id, property, XCB_ATOM_STRING, 0, 2048);
@@ -798,8 +768,6 @@ static bool xwayland_handle_event(struct wlr_xwayland *wlr_xwayland, xcb_generic
             return xwayland_read_wm_state(ev->window);
         } else if (ev->atom == xwayland->atoms[NET_WM_ICON]) {
             return xwayland_read_wm_icon(ev->window);
-        } else if (ev->atom == xwayland->atoms[NET_WM_WINDOW_OPACITY]) {
-            return xwayland_read_wm_window_opacity(ev->window);
         } else if (ev->atom == xwayland->atoms[KDE_NET_WM_APPMENU_SERVICE_NAME] ||
                    ev->atom == xwayland->atoms[KDE_NET_WM_APPMENU_OBJECT_PATH]) {
             return xwayland_read_application_menu(ev->window);
@@ -1085,7 +1053,7 @@ char *xwayland_mime_type_from_atom(xcb_atom_t atom)
 void xwayland_fixup_pointer_position(struct wlr_surface *surface)
 {
     struct wlr_seat *seat = xwayland->wlr_xwayland->seat;
-    if (xwayland->hoverd_surface || !xwayland->wlr_xwayland->seat) {
+    if (xwayland->hoverd_surface || !seat) {
         return;
     }
 
@@ -1102,8 +1070,8 @@ void xwayland_fixup_pointer_position(struct wlr_surface *surface)
             continue;
         }
 
-        wl_pointer_send_enter(resource, serial, surface->resource, wl_fixed_from_double(FLT_MAX),
-                              wl_fixed_from_double(FLT_MAX));
+        const wl_fixed_t outside = wl_fixed_from_int(XWAYLAND_POINTER_OUTSIDE);
+        wl_pointer_send_enter(resource, serial, surface->resource, outside, outside);
         wl_pointer_send_leave(resource, serial, surface->resource);
         if (wl_resource_get_version(resource) >= WL_POINTER_FRAME_SINCE_VERSION) {
             wl_pointer_send_frame(resource);
