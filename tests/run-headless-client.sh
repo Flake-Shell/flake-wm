@@ -6,14 +6,17 @@
 # Runs one test client inside an isolated headless flakewm.
 #
 # Usage: run-headless-client.sh COMPOSITOR RENDERER XWAYLAND LOG_PATTERN CLIENT [ARGS...]
-#   RENDERER     pixman, or gl for the first usable render node
+#   RENDERER     pixman, gl for the first usable render node, or noalloc for
+#                gl through kms_swrast, which cannot allocate buffers on a
+#                render node, so flakewm runs without any enabled output
 #   XWAYLAND     1 to start Xwayland, 0 to run without it
 #   LOG_PATTERN  text the compositor log must contain, or - for none
 #
 # flakewm starts the client as its session process, so the client only sees
 # the private Wayland socket and the private X display. The test fails if the
 # client fails or if flakewm does not exit cleanly afterwards. Exit code 77
-# means skipped.
+# means skipped. FLAKEWM_TEST_OUTPUTS sets the number of headless outputs,
+# one by default. With none, flakewm only has its fallback output.
 
 set -eu
 
@@ -48,8 +51,25 @@ export XDG_CONFIG_HOME="$runtime/config"
 export XDG_CACHE_HOME="$runtime/cache"
 export LC_ALL=C
 export WLR_BACKENDS=headless
-export WLR_HEADLESS_OUTPUTS=1
+export WLR_HEADLESS_OUTPUTS="${FLAKEWM_TEST_OUTPUTS:-1}"
 mkdir "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME"
+
+if [ "$renderer" = "noalloc" ]; then
+    driver=
+    for dir in "$(pkg-config --variable=dridriverdir dri 2>/dev/null)" \
+        /usr/lib/dri /usr/lib64/dri /usr/lib/*/dri; do
+        if [ -n "$dir" ] && [ -e "$dir/kms_swrast_dri.so" ]; then
+            driver=$dir/kms_swrast_dri.so
+            break
+        fi
+    done
+    if [ -z "$driver" ]; then
+        echo "SKIP: Mesa kms_swrast driver not found"
+        exit 77
+    fi
+    export MESA_LOADER_DRIVER_OVERRIDE=kms_swrast
+    renderer=gl
+fi
 
 case "$renderer" in
 pixman)

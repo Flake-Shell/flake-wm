@@ -204,11 +204,25 @@ int main(void)
     }
     gbm = gbm_create_device(drm_fd);
     assert(gbm);
+    /*
+     * Software drivers such as kms_swrast need dumb buffers, which render
+     * nodes refuse. Such a node cannot back this test.
+     */
+    struct gbm_bo *probe = gbm_bo_create(gbm, 16, 16, GBM_FORMAT_XRGB8888,
+                                         GBM_BO_USE_LINEAR | GBM_BO_USE_RENDERING);
+    if (!probe) {
+        printf("SKIP: the render node cannot allocate buffers\n");
+        return 77;
+    }
+    gbm_bo_destroy(probe);
     xdg_wm_base_add_listener(shell, &shell_listener, NULL);
 
     uint32_t handle;
     int timeline_fd;
-    assert(drmSyncobjCreate(drm_fd, 0, &handle) == 0);
+    if (drmSyncobjCreate(drm_fd, 0, &handle) != 0) {
+        printf("SKIP: the render node has no DRM syncobj support\n");
+        return 77;
+    }
     assert(drmSyncobjHandleToFD(drm_fd, handle, &timeline_fd) == 0);
     struct wp_linux_drm_syncobj_timeline_v1 *timeline =
         wp_linux_drm_syncobj_manager_v1_import_timeline(syncobj_manager, timeline_fd);

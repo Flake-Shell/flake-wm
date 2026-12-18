@@ -51,4 +51,16 @@ The range changes no public headers or protocol XML. The generated version heade
 - An OpenGL capture of an RGB565 buffer 129 pixels wide shows no row skew (`63cc3831`).
 - LeakSanitizer found no leaks on the changed paths. The remaining reports are allocations made once at startup by Mesa EGL and GSettings.
 
+## Sessions without an enabled output
+
+On a virtual machine without 3D acceleration, Mesa falls back to `kms_swrast`. With the OpenGL renderer on a render node it cannot allocate any buffer, because render nodes refuse dumb buffers. Every output commit then fails and flakewm runs with no enabled output, not even the fallback. The `syncobj-release` test exposed this on such a machine. Running the clients in this state found three crashes, none caused by the upgrade itself:
+
+- `output_manager_configure_outputs()` read the coordinate fixup config through a `wl_list_for_each` cursor that could point at the list head. It crashed at startup (inherited kywc code).
+- The window positioner divided by a grid that was never computed (`SIGFPE` when an xdg toplevel maps), and looked up a positioner for a NULL output (`SIGSEGV` when an X11 window moves).
+- `DestroyTexture()` destroyed the EGL image after releasing the EGL context, a regression in `45e8b9a1`. libepoxy resolves `eglDestroyImageKHR` from the current display on its first call and aborts when nothing is current.
+
+New CTest cases: `no-output-xdg` and `no-output-xwayland` (renderer `noalloc`, skipped without Mesa's `kms_swrast`), and `syncobj-release-fallback` (only the fallback output). `syncobj-release` is skipped when the render node cannot allocate buffers. A mutant of each fix makes at least one of these tests fail.
+
+The ASan and UBSan build then ran every client with 0, 1 and 2 headless outputs on Pixman, OpenGL and OpenGL through `kms_swrast` (36 runs). It reported no errors and flakewm never crashed. Only the full `scene-buffer-import` run times out through `kms_swrast`, because it waits for frame callbacks that no output can send. Its `--no-output` mode covers that case.
+
 Still unvalidated: valgrind (not installed on the test machine), the Vulkan renderer, real DRM/KMS hardware (gamma `681b994d`, leases `1d2d6d2e`), and libliftoff, which is disabled in the vendored build.

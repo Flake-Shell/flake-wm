@@ -828,6 +828,13 @@ if(WLCOM_TEST_DBUS_RUN_SESSION AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
       "$<TARGET_FILE:flakewm>" pixman 0 "Failed to upload buffer"
       "$<TARGET_FILE:scene-buffer-import-test>")
   set_tests_properties(scene-buffer-import PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77)
+  # No output can be enabled when the renderer cannot allocate buffers, as on
+  # virtual machines without 3D acceleration. Mapping windows must not crash.
+  add_test(NAME no-output-xdg
+    COMMAND "${WLCOM_TEST_DBUS_RUN_SESSION}" ${_test_bus} -- sh "${_headless_client}"
+      "$<TARGET_FILE:flakewm>" noalloc 0 "All outputs will be disabled"
+      "$<TARGET_FILE:scene-buffer-import-test>" --no-output)
+  set_tests_properties(no-output-xdg PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77)
 
   add_executable(syncobj-release-test "${PROJECT_SOURCE_DIR}/tests/syncobj-release.c")
   target_link_libraries(syncobj-release-test PRIVATE wlcom-client-protocol-xdg-shell
@@ -837,6 +844,13 @@ if(WLCOM_TEST_DBUS_RUN_SESSION AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     COMMAND "${WLCOM_TEST_DBUS_RUN_SESSION}" ${_test_bus} -- sh "${_headless_client}"
       "$<TARGET_FILE:flakewm>" gl 0 - "$<TARGET_FILE:syncobj-release-test>")
   set_tests_properties(syncobj-release PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77)
+  # Only the fallback output: client textures are dropped while no EGL context
+  # is current, which must not abort.
+  add_test(NAME syncobj-release-fallback
+    COMMAND "${WLCOM_TEST_DBUS_RUN_SESSION}" ${_test_bus} -- sh "${_headless_client}"
+      "$<TARGET_FILE:flakewm>" gl 0 - "$<TARGET_FILE:syncobj-release-test>")
+  set_tests_properties(syncobj-release-fallback PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77
+    ENVIRONMENT FLAKEWM_TEST_OUTPUTS=0)
 
   if(HAVE_XWAYLAND)
     add_executable(xwayland-association-test
@@ -846,6 +860,11 @@ if(WLCOM_TEST_DBUS_RUN_SESSION AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
       COMMAND "${WLCOM_TEST_DBUS_RUN_SESSION}" ${_test_bus} -- sh "${_headless_client}"
         "$<TARGET_FILE:flakewm>" pixman 1 - "$<TARGET_FILE:xwayland-association-test>")
     set_tests_properties(xwayland-association PROPERTIES TIMEOUT 120 SKIP_RETURN_CODE 77)
+    add_test(NAME no-output-xwayland
+      COMMAND "${WLCOM_TEST_DBUS_RUN_SESSION}" ${_test_bus} -- sh "${_headless_client}"
+        "$<TARGET_FILE:flakewm>" noalloc 1 "All outputs will be disabled"
+        "$<TARGET_FILE:xwayland-association-test>")
+    set_tests_properties(no-output-xwayland PROPERTIES TIMEOUT 120 SKIP_RETURN_CODE 77)
   endif()
 
   add_executable(ai-input-use-test "${PROJECT_SOURCE_DIR}/tests/ai-input-use.c")

@@ -13,6 +13,10 @@
  * The second part repeats failed uploads together with a viewport source
  * that only fits the new buffer (wlroots issue 4079), a subsurface, damage on
  * top of a failed upload, and NULL attaches while mapped.
+ *
+ * With --no-output the compositor has no output it can enable, so no frame
+ * callback ever fires. The client then only maps and unmaps windows, which
+ * must not crash the window placement code.
  */
 
 #include <assert.h>
@@ -240,7 +244,48 @@ static void test_failure_stress(struct wl_display *display, struct wl_surface *s
     assert(wl_display_roundtrip(display) >= 0);
 }
 
-int main(void)
+/**
+ * Maps and unmaps the toplevel and a child toplevel without waiting for
+ * frames. The child is placed relative to its parent's output.
+ */
+static void test_map_without_output(struct wl_display *display, struct wl_surface *surface,
+                                    struct xdg_toplevel *parent, int rounds)
+{
+    static const struct xdg_surface_listener child_listener = { .configure = configure };
+    struct wl_buffer *buffer = make_buffer(128, 64, 512, WL_SHM_FORMAT_XRGB8888, NULL);
+    struct wl_buffer *child_buffer = make_buffer(64, 32, 256, WL_SHM_FORMAT_XRGB8888, NULL);
+    assert(wl_display_roundtrip(display) >= 0);
+
+    for (int i = 0; i < rounds; i++) {
+        attach(surface, buffer);
+        wl_surface_commit(surface);
+        assert(wl_display_roundtrip(display) >= 0);
+
+        struct wl_surface *child = wl_compositor_create_surface(compositor);
+        struct xdg_surface *child_xdg = xdg_wm_base_get_xdg_surface(shell, child);
+        struct xdg_toplevel *child_toplevel = xdg_surface_get_toplevel(child_xdg);
+        xdg_surface_add_listener(child_xdg, &child_listener, NULL);
+        xdg_toplevel_set_parent(child_toplevel, parent);
+        configured = false;
+        wl_surface_commit(child);
+        while (!configured) {
+            assert(wl_display_dispatch(display) >= 0);
+        }
+        attach(child, child_buffer);
+        wl_surface_commit(child);
+        assert(wl_display_roundtrip(display) >= 0);
+
+        xdg_toplevel_destroy(child_toplevel);
+        xdg_surface_destroy(child_xdg);
+        wl_surface_destroy(child);
+        unmap_and_reconfigure(display, surface);
+    }
+
+    wl_buffer_destroy(child_buffer);
+    wl_buffer_destroy(buffer);
+}
+
+int main(int argc, char **argv)
 {
     static const struct wl_registry_listener registry_listener = {
         .global = global, .global_remove = global_remove,
@@ -264,8 +309,12 @@ int main(void)
         assert(wl_display_dispatch(display) >= 0);
     }
 
-    test_single_failure(display, surface);
-    test_failure_stress(display, surface, 60);
+    if (argc > 1 && strcmp(argv[1], "--no-output") == 0) {
+        test_map_without_output(display, surface, toplevel, 30);
+    } else {
+        test_single_failure(display, surface);
+        test_failure_stress(display, surface, 60);
+    }
 
     xdg_toplevel_destroy(toplevel);
     xdg_surface_destroy(xdg_surface);

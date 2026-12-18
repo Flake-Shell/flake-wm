@@ -211,7 +211,8 @@ static bool positioner_calc_slot(struct positioner *pos, struct entry *entry, in
 
 static bool positioner_calc_position(struct positioner *pos, int slot, int *x, int *y)
 {
-    if (slot > pos->max_slot) {
+    /* no grid until the output has been enabled with a usable area */
+    if (pos->num_step <= 0 || slot > pos->max_slot) {
         return false;
     }
 
@@ -362,6 +363,10 @@ static void positioner_handle_output_destroy(struct wl_listener *listener, void 
 
 static struct positioner *positioner_from_output(struct kywc_output *kywc_output)
 {
+    if (!kywc_output) {
+        return NULL;
+    }
+
     struct positioner *pos;
     wl_list_for_each(pos, &manager->positioners, link) {
         /* we don't destroy positioner when output destroy */
@@ -667,6 +672,10 @@ static void entry_handle_view_position(struct wl_listener *listener, void *data)
 
     struct positioner *pos = positioner_from_output(kywc_output);
     struct place *place = positioner_get_place(pos, view);
+    /* no output in the layout, keep the current slot */
+    if (!place) {
+        return;
+    }
 
     /* calc the new slot in the new positioner */
     int slot = -1;
@@ -731,17 +740,24 @@ static void entry_handle_view_workspace(struct wl_listener *listener, void *data
 
     /* add to workspace again */
     if (!entry->place) {
-        wl_signal_add(&kywc_view->events.position, &entry->view_position);
-        wl_signal_add(&kywc_view->events.minimize, &entry->view_minimize);
-
         struct positioner *pos = positioner_from_output(view->output);
         struct place *place = positioner_get_place(pos, view);
+        /* no output for the view yet, retry on the next workspace change */
+        if (!place) {
+            return;
+        }
+
+        wl_signal_add(&kywc_view->events.position, &entry->view_position);
+        wl_signal_add(&kywc_view->events.minimize, &entry->view_minimize);
         place_insert_entry(place, entry, -1);
     }
 
     /* we assume that the position of view is not changed */
     struct positioner *pos = entry->place->positioner;
     struct place *new = positioner_get_place(pos, view);
+    if (!new) {
+        return;
+    }
 
     place_update_entry(new, entry, entry->slot);
 }

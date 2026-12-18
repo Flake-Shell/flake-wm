@@ -552,15 +552,18 @@ void DestroyTexture(ky_opengl_texture* texture) {
     ky_opengl_push_debug(texture->renderer);
     glDeleteTextures(1, &texture->tex);
     ky_opengl_pop_debug(texture->renderer);
+    // libepoxy resolves eglDestroyImageKHR from the current display on its
+    // first call and aborts when nothing is current, so keep the context
+    // bound here.
+    ky_egl_destroy_image(texture->renderer->egl, texture->image);
     ky_egl_restore_context(&prev_ctx);
   } else {
     // Texture names are per context: deleting this name in another current
-    // context would free an unrelated texture. Leak the GL name instead.
+    // context would free an unrelated texture. Leak the GL name and the EGL
+    // image instead.
     LOG(ERROR) << "Cannot bind the EGL context; leaking GL texture "
                << texture->tex;
   }
-  // The EGL image belongs to the display and needs no current context.
-  ky_egl_destroy_image(texture->renderer->egl, texture->image);
 
   std::free(texture);
 }
