@@ -1,10 +1,10 @@
 # Third Party Library Vendor Information
 ## Wlroots
 * **Upstream**: https://gitlab.freedesktop.org/wlroots/wlroots
-* **Tag**: `0.20.2`
-* **Commit ID**: `d783533489e1f75d6886c2ab5c5960090ef268f8`
-* **Commit date**: Tue Jul 7 23:46:09 2026 +0200
-* **Clone date**: Tue Aug 25 09:34:26 +0800
+* **Tag**: `0.20.3`
+* **Commit ID**: `4748d7d6088bf598e8f0858f128b9d2c99f3f6e0`
+* **Commit date**: Tue Dec 15 10:32:15 2026 +0100
+* **Clone date**: Fri Dec 18 00:03:01 2026 -0600
 * **License**: [MIT License](./wlroots/LICENSE)
 * **Note**: Pristine official sources, compiled without overlays or patches. The old `src/patches/wlroots/0.17` tree is an inactive historical reference. Migration status and compositor-owned adaptations are tracked in [WLR_UPGRADE.md](../WLR_UPGRADE.md); behaviour parity is not yet fully validated.
 
