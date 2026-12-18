@@ -53,6 +53,10 @@ static void handle_display_destroy(struct wl_listener *listener, void *data)
 static void manager_update_configuration(void)
 {
     struct wlr_output_configuration_v1 *config = wlr_output_configuration_v1_create();
+    if (!config) {
+        kywc_log(KYWC_ERROR, "Cannot allocate wlr output configuration");
+        return;
+    }
 
     struct output_head *head;
     wl_list_for_each(head, &management->heads, link) {
@@ -67,6 +71,11 @@ static void manager_update_configuration(void)
         }
         struct wlr_output_configuration_head_v1 *head_v1 =
             wlr_output_configuration_head_v1_create(config, wlr_output);
+        if (!head_v1) {
+            kywc_log(KYWC_ERROR, "Cannot allocate wlr output configuration head");
+            wlr_output_configuration_v1_destroy(config);
+            return;
+        }
         head_v1->state.enabled = head->kywc_output->state.enabled;
         head_v1->state.x = head->kywc_output->state.lx;
         head_v1->state.y = head->kywc_output->state.ly;
@@ -178,24 +187,42 @@ bool wlr_output_management_create(struct server *server)
     }
 
     wl_list_init(&management->heads);
+    wl_list_init(&management->new_output.link);
+    wl_list_init(&management->configured.link);
+    wl_list_init(&management->output_apply.link);
+    wl_list_init(&management->power_set_mode.link);
 
-    management->server_destroy.notify = handle_server_destroy;
-    server_add_destroy_listener(server, &management->server_destroy);
+    /* Display destroy listeners run in registration order. Ours must run
+     * before the wlroots managers' own, which assert that no listener is
+     * left on their signals, so register it before creating them. */
     management->display_destroy.notify = handle_display_destroy;
     wl_display_add_destroy_listener(server->display, &management->display_destroy);
 
-    management->new_output.notify = handle_new_output;
-    kywc_output_add_new_listener(&management->new_output);
-    management->configured.notify = handle_configured;
-    output_manager_add_configured_listener(&management->configured);
-
     management->output_manager = wlr_output_manager_v1_create(server->display);
-    management->output_apply.notify = handle_output_apply;
-    wl_signal_add(&management->output_manager->events.apply, &management->output_apply);
-
     management->power_manager = wlr_output_power_manager_v1_create(server->display);
-    management->power_set_mode.notify = handle_power_set_mode;
-    wl_signal_add(&management->power_manager->events.set_mode, &management->power_set_mode);
+    if (!management->output_manager && !management->power_manager) {
+        wl_list_remove(&management->display_destroy.link);
+        free(management);
+        management = NULL;
+        return false;
+    }
+
+    management->server_destroy.notify = handle_server_destroy;
+    server_add_destroy_listener(server, &management->server_destroy);
+
+    if (management->output_manager) {
+        management->new_output.notify = handle_new_output;
+        kywc_output_add_new_listener(&management->new_output);
+        management->configured.notify = handle_configured;
+        output_manager_add_configured_listener(&management->configured);
+        management->output_apply.notify = handle_output_apply;
+        wl_signal_add(&management->output_manager->events.apply, &management->output_apply);
+    }
+
+    if (management->power_manager) {
+        management->power_set_mode.notify = handle_power_set_mode;
+        wl_signal_add(&management->power_manager->events.set_mode, &management->power_set_mode);
+    }
 
     return true;
 }

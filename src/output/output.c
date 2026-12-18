@@ -1111,6 +1111,11 @@ bool output_manager_configure_outputs(void)
     bool have_zero_coord = false;
     bool have_actual_output = output_manager_has_actual_outputs();
 
+    /*
+     * The loop above leaves pending_config pointing at the list head when it
+     * does not break, so remember the last real config seen below instead.
+     */
+    struct output_pending_config *last_config = NULL;
     struct output *output = NULL;
     wl_list_for_each(output, &output_manager->outputs, link) {
         kywc_output = &output->base;
@@ -1118,8 +1123,9 @@ bool output_manager_configure_outputs(void)
             continue;
         }
 
-        if (get_output_pending_config(output)) {
-            pending_config = get_output_pending_config(output);
+        pending_config = get_output_pending_config(output);
+        if (pending_config) {
+            last_config = pending_config;
             have_enabled_output |= pending_config->state.enabled;
             have_zero_coord |= pending_config->state.enabled && pending_config->state.lx == 0 &&
                                pending_config->state.ly == 0;
@@ -1142,13 +1148,13 @@ bool output_manager_configure_outputs(void)
     }
 
     /* have one actual output and coord is not zero */
-    if (!have_zero_coord && pending_config) {
+    if (!have_zero_coord && last_config) {
         int output_num = wl_list_length(&output_manager->outputs);
         if (output_num == 1 ||
             (output_num == 2 && have_actual_output && output_manager->fallback_output)) {
-            struct kywc_output *kywc_output = &pending_config->output->base;
+            struct kywc_output *kywc_output = &last_config->output->base;
             kywc_log(KYWC_WARN, "Fixup output %s coord to zero", kywc_output->name);
-            pending_config->state.lx = pending_config->state.ly = 0;
+            last_config->state.lx = last_config->state.ly = 0;
         }
     }
 

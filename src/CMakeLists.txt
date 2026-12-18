@@ -812,8 +812,61 @@ if(GXDE_APPEARANCE_DBUS_RUN_SESSION)
     COMMAND "${GXDE_APPEARANCE_DBUS_RUN_SESSION}" -- "$<TARGET_FILE:gxde-appearance-test>")
 endif()
 
-find_program(AI_INPUT_DBUS_RUN_SESSION dbus-run-session)
-if(AI_INPUT_DBUS_RUN_SESSION AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+find_program(WLCOM_TEST_DBUS_RUN_SESSION dbus-run-session)
+if(WLCOM_TEST_DBUS_RUN_SESSION AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  # Client tests for the wlroots 0.20.3 adaptation, see WLR_UPGRADE.md. Each
+  # runs in an isolated headless flakewm; exit code 77 means skipped.
+  set(_headless_client "${PROJECT_SOURCE_DIR}/tests/run-headless-client.sh")
+  set(_test_bus --config-file=${PROJECT_SOURCE_DIR}/tests/session-bus.conf)
+
+  add_executable(scene-buffer-import-test "${PROJECT_SOURCE_DIR}/tests/scene-buffer-import.c")
+  target_compile_definitions(scene-buffer-import-test PRIVATE _POSIX_C_SOURCE=200809L)
+  target_link_libraries(scene-buffer-import-test PRIVATE wlcom-client-protocol-xdg-shell
+    wlcom-client-protocol-viewporter PkgConfig::WAYLAND_CLIENT)
+  add_test(NAME scene-buffer-import
+    COMMAND "${WLCOM_TEST_DBUS_RUN_SESSION}" ${_test_bus} -- sh "${_headless_client}"
+      "$<TARGET_FILE:flakewm>" pixman 0 "Failed to upload buffer"
+      "$<TARGET_FILE:scene-buffer-import-test>")
+  set_tests_properties(scene-buffer-import PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77)
+  # No output can be enabled when the renderer cannot allocate buffers, as on
+  # virtual machines without 3D acceleration. Mapping windows must not crash.
+  add_test(NAME no-output-xdg
+    COMMAND "${WLCOM_TEST_DBUS_RUN_SESSION}" ${_test_bus} -- sh "${_headless_client}"
+      "$<TARGET_FILE:flakewm>" noalloc 0 "All outputs will be disabled"
+      "$<TARGET_FILE:scene-buffer-import-test>" --no-output)
+  set_tests_properties(no-output-xdg PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77)
+
+  add_executable(syncobj-release-test "${PROJECT_SOURCE_DIR}/tests/syncobj-release.c")
+  target_link_libraries(syncobj-release-test PRIVATE wlcom-client-protocol-xdg-shell
+    wlcom-client-protocol-linux-dmabuf-v1 wlcom-client-protocol-linux-drm-syncobj-v1
+    PkgConfig::WLCOM_DEPS PkgConfig::WAYLAND_CLIENT)
+  add_test(NAME syncobj-release
+    COMMAND "${WLCOM_TEST_DBUS_RUN_SESSION}" ${_test_bus} -- sh "${_headless_client}"
+      "$<TARGET_FILE:flakewm>" gl 0 - "$<TARGET_FILE:syncobj-release-test>")
+  set_tests_properties(syncobj-release PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77)
+  # Only the fallback output: client textures are dropped while no EGL context
+  # is current, which must not abort.
+  add_test(NAME syncobj-release-fallback
+    COMMAND "${WLCOM_TEST_DBUS_RUN_SESSION}" ${_test_bus} -- sh "${_headless_client}"
+      "$<TARGET_FILE:flakewm>" gl 0 - "$<TARGET_FILE:syncobj-release-test>")
+  set_tests_properties(syncobj-release-fallback PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77
+    ENVIRONMENT FLAKEWM_TEST_OUTPUTS=0)
+
+  if(HAVE_XWAYLAND)
+    add_executable(xwayland-association-test
+      "${PROJECT_SOURCE_DIR}/tests/xwayland-association.c")
+    target_link_libraries(xwayland-association-test PRIVATE PkgConfig::WLCOM_DEPS)
+    add_test(NAME xwayland-association
+      COMMAND "${WLCOM_TEST_DBUS_RUN_SESSION}" ${_test_bus} -- sh "${_headless_client}"
+        "$<TARGET_FILE:flakewm>" pixman 1 - "$<TARGET_FILE:xwayland-association-test>")
+    set_tests_properties(xwayland-association PROPERTIES TIMEOUT 120 SKIP_RETURN_CODE 77)
+    add_test(NAME no-output-xwayland
+      COMMAND "${WLCOM_TEST_DBUS_RUN_SESSION}" ${_test_bus} -- sh "${_headless_client}"
+        "$<TARGET_FILE:flakewm>" noalloc 1 "All outputs will be disabled"
+        "$<TARGET_FILE:xwayland-association-test>")
+    set_tests_properties(no-output-xwayland PROPERTIES TIMEOUT 120 SKIP_RETURN_CODE 77)
+  endif()
+
   add_executable(ai-input-use-test "${PROJECT_SOURCE_DIR}/tests/ai-input-use.c")
   target_compile_definitions(ai-input-use-test PRIVATE _POSIX_C_SOURCE=200809L)
   target_link_libraries(ai-input-use-test PRIVATE wlcom-client-protocol-gxde-ai-input-use-v1
@@ -821,13 +874,13 @@ if(AI_INPUT_DBUS_RUN_SESSION AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     wlcom-client-protocol-wlr-virtual-pointer-v1
     PkgConfig::WAYLAND_CLIENT)
   add_test(NAME ai-input-use
-    COMMAND "${AI_INPUT_DBUS_RUN_SESSION}" -- sh "${PROJECT_SOURCE_DIR}/tests/run-ai-input-use.sh"
+    COMMAND "${WLCOM_TEST_DBUS_RUN_SESSION}" ${_test_bus} -- sh "${PROJECT_SOURCE_DIR}/tests/run-ai-input-use.sh"
       "$<TARGET_FILE:flakewm>" "$<TARGET_FILE:ai-input-use-test>" 1)
   add_test(NAME ai-input-use-disabled
-    COMMAND "${AI_INPUT_DBUS_RUN_SESSION}" -- sh "${PROJECT_SOURCE_DIR}/tests/run-ai-input-use.sh"
+    COMMAND "${WLCOM_TEST_DBUS_RUN_SESSION}" ${_test_bus} -- sh "${PROJECT_SOURCE_DIR}/tests/run-ai-input-use.sh"
       "$<TARGET_FILE:flakewm>" "$<TARGET_FILE:ai-input-use-test>" 0)
   add_test(NAME ai-input-use-revoke
-    COMMAND "${AI_INPUT_DBUS_RUN_SESSION}" -- sh "${PROJECT_SOURCE_DIR}/tests/run-ai-input-use.sh"
+    COMMAND "${WLCOM_TEST_DBUS_RUN_SESSION}" ${_test_bus} -- sh "${PROJECT_SOURCE_DIR}/tests/run-ai-input-use.sh"
       "$<TARGET_FILE:flakewm>" "$<TARGET_FILE:ai-input-use-test>" revoke)
   set_tests_properties(ai-input-use ai-input-use-disabled ai-input-use-revoke PROPERTIES TIMEOUT 30)
 endif()

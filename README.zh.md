@@ -89,7 +89,7 @@ GXDE Wayland 合成器（亦称 `flakewm`）是基于 `wlroots` 开发的 Waylan
 
 ### Wlroots问题
 
-[libs/wlroots](./libs/wlroots)是官方 wlroots `0.20.2` 的纯净副本，直接静态构建，
+[libs/wlroots](./libs/wlroots)是官方 wlroots `0.20.3` 的纯净副本，直接静态构建，
 不覆盖源码、不应用补丁，也不安装派生的 wlroots 开发包。
 迁移**仍在进行中**，基础编译和 headless 测试不代表全部旧行为已验证。
 所有适配、回填和待验证事项见 [WLR_UPGRADE.md](./WLR_UPGRADE.md)。

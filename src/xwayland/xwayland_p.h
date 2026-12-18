@@ -5,6 +5,8 @@
 #ifndef _XWAYLAND_P_H_
 #define _XWAYLAND_P_H_
 
+#include <stdint.h>
+
 #include <pixman.h>
 #include <wlr/types/wlr_data_device.h>
 #include <wlr/xwayland.h>
@@ -18,6 +20,9 @@
 struct kywc_box;
 struct xsettings_manager;
 struct xwayland_selection;
+
+/** A synthetic pointer position outside normal windows, representable on X11 and Wayland. */
+#define XWAYLAND_POINTER_OUTSIDE INT16_MAX
 
 /**
  * window type that for windows not OR
@@ -54,7 +59,6 @@ enum atom_name {
     KDE_NET_WM_STATE_SKIP_SWITCHER,
 
     NET_WM_ICON,
-    NET_WM_WINDOW_OPACITY,
 
     KDE_NET_WM_APPMENU_SERVICE_NAME,
     KDE_NET_WM_APPMENU_OBJECT_PATH,
@@ -195,9 +199,6 @@ void xwayland_surface_apply_shape_region(struct wlr_xwayland_surface *surface);
 bool xwayland_unmanaged_set_shape_region(struct xwayland_server *xwayland, xcb_window_t window_id,
                                          xcb_shape_sk_t kind, const pixman_region32_t *region);
 
-bool xwayland_unmanaged_set_opacity(struct xwayland_server *xwayland, xcb_window_t window_id,
-                                    float opacity);
-
 bool xwayland_view_set_shape_region(struct xwayland_server *xwayland, xcb_window_t window_id,
                                     xcb_shape_sk_t kind, const pixman_region32_t *region);
 
@@ -217,9 +218,6 @@ void xwayland_view_add_new_wm_icon(struct wlr_xwayland_surface *surface, uint32_
 
 void xwayland_view_reset_size_hints(struct xwayland_server *server, xcb_window_t window);
 
-bool xwayland_view_set_opacity(struct xwayland_server *xwayland, xcb_window_t window_id,
-                               float opacity);
-
 void xwayland_update_seat(struct seat *seat);
 
 void xwayland_update_hovered_surface(struct wlr_surface *surface);
@@ -230,7 +228,6 @@ int xwayland_read_wm_state(xcb_window_t window_id);
 
 int xwayland_read_wm_icon(xcb_window_t window_id);
 
-int xwayland_read_wm_window_opacity(xcb_window_t window_id);
 
 int xwayland_read_application_menu(xcb_window_t window_id);
 

@@ -58,6 +58,7 @@ struct xwayland_view {
     // struct wl_listener set_startup_id;
     // struct wl_listener set_window_type;
     struct wl_listener set_hints;
+    struct wl_listener set_opacity;
     struct wl_listener set_decorations;
     struct wl_listener set_strut_partial;
     struct wl_listener set_override_redirect;
@@ -649,6 +650,27 @@ static void xwayland_view_handle_set_decorations(struct wl_listener *listener, v
     view_set_decoration(&xwayland_view->view, ssd);
 }
 
+/** Apply the XWM opacity to the scene buffer and update decorations if needed. */
+static void xwayland_view_handle_set_opacity(struct wl_listener *listener, void *data)
+{
+    struct xwayland_view *xwayland_view = wl_container_of(listener, xwayland_view, set_opacity);
+    if (!xwayland_view->view.surface) {
+        return;
+    }
+
+    struct ky_scene_buffer *buffer = ky_scene_buffer_try_from_surface(xwayland_view->view.surface);
+    if (!buffer) {
+        return;
+    }
+
+    float opacity = xwayland_view->wlr_xwayland_surface->opacity;
+    bool was_transparent = buffer->opacity == 0;
+    ky_scene_buffer_set_opacity(buffer, opacity);
+    if (xwayland_view->view.base.mapped && was_transparent != (opacity == 0)) {
+        xwayland_view_handle_set_decorations(&xwayland_view->set_decorations, NULL);
+    }
+}
+
 static void xwayland_view_handle_set_capabilities(struct wl_listener *listener, void *data)
 {
     struct xwayland_view *xwayland_view =
@@ -1059,12 +1081,17 @@ static void xwayland_view_handle_associate(struct wl_listener *listener, void *d
     xwayland_view->view.surface = wlr_xwayland_surface->surface;
     wlr_xwayland_surface->surface->data = xwayland_view;
 
-    xwayland_view->unmap.notify = xwayland_view_handle_unmap;
-    wl_signal_add(&wlr_xwayland_surface->surface->events.unmap, &xwayland_view->unmap);
-
     /* create scene tree here as we get surface here */
     xwayland_view->view.surface_tree =
         ky_scene_subsurface_tree_create(xwayland_view->view.tree, wlr_xwayland_surface->surface);
+    if (!xwayland_view->view.surface_tree) {
+        wl_resource_post_no_memory(wlr_xwayland_surface->surface->resource);
+        return;
+    }
+
+    xwayland_view->unmap.notify = xwayland_view_handle_unmap;
+    wl_signal_add(&wlr_xwayland_surface->surface->events.unmap, &xwayland_view->unmap);
+
     /* event node will be destroyed when surface_node destroy */
     input_event_node_create(&xwayland_view->view.surface_tree->node, &xwayland_view_event_node_impl,
                             xwayland_view_get_root, xwayland_view_get_toplevel, xwayland_view);
@@ -1075,7 +1102,7 @@ static void xwayland_view_handle_associate(struct wl_listener *listener, void *d
     // read all surface properties
     xwayland_read_wm_state(wlr_xwayland_surface->window_id);
     xwayland_read_wm_icon(wlr_xwayland_surface->window_id);
-    xwayland_read_wm_window_opacity(wlr_xwayland_surface->window_id);
+    xwayland_view_handle_set_opacity(&xwayland_view->set_opacity, NULL);
     xwayland_read_application_menu(wlr_xwayland_surface->window_id);
     xwayland_schedule_xwm_wake(xwayland_view->xwayland);
 
@@ -1085,17 +1112,10 @@ static void xwayland_view_handle_associate(struct wl_listener *listener, void *d
     wl_signal_add(&xwayland_view->view.surface_tree->node.events.destroy,
                   &xwayland_view->surface_tree_destroy);
 
-    /* X11 association and Wayland commits arrive on different connections.
-     * Since upstream 532f3d3c (role -> addon), XWM only maps on commits seen
-     * after association. A buffer may already have committed by this point.
-     * Catch it up through the public map API after all listeners are installed. */
+    /* XWM maps after association. Override-redirect conversion can also
+     * adopt an already mapped surface without a new map signal. */
     if (wlr_xwayland_surface->surface->mapped) {
-        /* OR conversion adopts an already mapped surface without a new signal. */
         xwayland_view_handle_map(&xwayland_view->map, NULL);
-    } else if (wlr_surface_has_buffer(wlr_xwayland_surface->surface)) {
-        kywc_log(KYWC_DEBUG, "X11 associate with committed buffer %#x",
-                 wlr_xwayland_surface->window_id);
-        wlr_surface_map(wlr_xwayland_surface->surface);
     }
 }
 
@@ -1110,7 +1130,9 @@ static void xwayland_view_handle_dissociate(struct wl_listener *listener, void *
     }
 
     wl_list_remove(&xwayland_view->map.link);
+    wl_list_init(&xwayland_view->map.link);
     wl_list_remove(&xwayland_view->unmap.link);
+    wl_list_init(&xwayland_view->unmap.link);
 }
 
 static void xwayland_view_icon_destroy(struct net_wm_icon *icon)
@@ -1131,6 +1153,7 @@ static void xwayland_view_handle_destroy(struct wl_listener *listener, void *dat
     wl_list_remove(&xwayland_view->dissociate.link);
     wl_list_remove(&xwayland_view->request_configure.link);
     wl_list_remove(&xwayland_view->request_minimize.link);
+    wl_list_remove(&xwayland_view->set_opacity.link);
     wl_list_remove(&xwayland_view->set_override_redirect.link);
     wl_list_remove(&xwayland_view->output_update_usable_area.link);
 
@@ -1150,7 +1173,7 @@ static void xwayland_view_handle_set_override_redirect(struct wl_listener *liste
     struct xwayland_server *xwayland = xwayland_view->xwayland;
 
     if (wlr_xwayland_surface->surface) {
-        if (wlr_xwayland_surface->surface->mapped) {
+        if (xwayland_view->view.base.mapped) {
             xwayland_view_handle_unmap(&xwayland_view->unmap, NULL);
         }
         xwayland_view_handle_dissociate(&xwayland_view->dissociate, NULL);
@@ -1220,6 +1243,8 @@ void xwayland_view_create(struct xwayland_server *xwayland,
                   &xwayland_view->request_configure);
     xwayland_view->request_minimize.notify = xwayland_view_handle_request_minimize;
     wl_signal_add(&wlr_xwayland_surface->events.request_minimize, &xwayland_view->request_minimize);
+    xwayland_view->set_opacity.notify = xwayland_view_handle_set_opacity;
+    wl_signal_add(&wlr_xwayland_surface->events.set_opacity, &xwayland_view->set_opacity);
     xwayland_view->set_override_redirect.notify = xwayland_view_handle_set_override_redirect;
     wl_signal_add(&wlr_xwayland_surface->events.set_override_redirect,
                   &xwayland_view->set_override_redirect);
@@ -1269,29 +1294,6 @@ void xwayland_view_add_new_wm_icon(struct wlr_xwayland_surface *surface, uint32_
     icon->height = height;
     icon->data = (unsigned char *)malloc(size);
     memcpy(icon->data, (unsigned char *)data, size);
-}
-
-bool xwayland_view_set_opacity(struct xwayland_server *xwayland, xcb_window_t window_id,
-                               float opacity)
-{
-    struct wlr_xwayland_surface *surface = xwayland_view_look_surface(xwayland, window_id);
-    if (!surface) {
-        return false;
-    }
-
-    struct xwayland_view *xwayland_view = surface->data;
-    if (xwayland_view->view.surface) {
-        struct ky_scene_buffer *buffer =
-            ky_scene_buffer_try_from_surface(xwayland_view->view.surface);
-        bool was_transparent = buffer->opacity == 0;
-        ky_scene_buffer_set_opacity(buffer, opacity);
-        /* ssd is disabled for fully transparent windows */
-        if (xwayland_view->view.base.mapped && was_transparent != (opacity == 0)) {
-            xwayland_view_handle_set_decorations(&xwayland_view->set_decorations, NULL);
-        }
-    }
-
-    return true;
 }
 
 bool xwayland_view_set_shape_region(struct xwayland_server *xwayland, xcb_window_t window_id,

@@ -15,7 +15,8 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # -----------------------------------------------------------------------------
-# Initialize copied .husky hooks and git push config for the current repository.
+# Initialize copied .husky hooks, git push config and the `git fpa` / `git ats`
+# aliases for the current repository.
 
 set -eu
 
@@ -96,5 +97,11 @@ log_ok HuskySetup "Set 'core.hooksPath = ${hooks_path}'"
 
 git -C "$repo_root" config push.autoSetupRemote true
 log_ok HuskySetup "Set 'push.autoSetupRemote = true'"
+
+git -C "$repo_root" config alias.fpa '!.husky/fpa'
+log_ok HuskySetup "Registered 'git fpa' (force-push with lease to all remotes)"
+
+git -C "$repo_root" config alias.ats '!.husky/ats'
+log_ok HuskySetup "Registered 'git ats' (add a tag and push it with the branch to all remotes)"
 
 log_ok HuskySetup "Husky setup complete"

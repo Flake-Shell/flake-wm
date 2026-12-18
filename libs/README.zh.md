@@ -1,10 +1,10 @@
 # 集成的第三方库信息
 ## Wlroots
 * **上游**: https://gitlab.freedesktop.org/wlroots/wlroots
-* **标签**: `0.20.2`
-* **提交ID**: `d783533489e1f75d6886c2ab5c5960090ef268f8`
-* **提交日期**: Tue Jul 7 23:46:09 2026 +0200
-* **拉取日期**: Tue Aug 25 09:34:26 +0800
+* **标签**: `0.20.3`
+* **提交ID**: `4748d7d6088bf598e8f0858f128b9d2c99f3f6e0`
+* **提交日期**: Tue Dec 15 10:32:15 2026 +0100
+* **拉取日期**: Fri Dec 18 00:03:02 2026 -0600
 * **许可证**: [MIT License](./wlroots/LICENSE)
 
 ## Wayland

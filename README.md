@@ -89,7 +89,7 @@ Libraries or programs required at build time:
 
 ### The Wlroots Issue
 
-The source in [libs/wlroots](./libs/wlroots) is pristine official wlroots `0.20.2`,
+The source in [libs/wlroots](./libs/wlroots) is pristine official wlroots `0.20.3`,
 built statically without overlays or patches. No forked wlroots development
 package is installed. **Migration is still in progress**: successful builds and
 headless tests do not establish full parity with the old fork. See

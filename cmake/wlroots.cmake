@@ -31,13 +31,28 @@ if(NOT DEFINED WLCOM_ROOT_DIR)
   )
 endif()
 
+set(WLROOTS_SOURCE_DIR "${WLCOM_ROOT_DIR}/libs/wlroots")
+set(_wlroots_meson_file "${WLROOTS_SOURCE_DIR}/meson.build")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_wlroots_meson_file}")
+set(_wlroots_version_pattern "^[ \t]*version: '(([0-9]+)\\.([0-9]+)\\.([0-9]+))',$")
+file(STRINGS "${_wlroots_meson_file}" _wlroots_version_line
+  REGEX "${_wlroots_version_pattern}" LIMIT_COUNT 1)
+if(NOT _wlroots_version_line MATCHES "${_wlroots_version_pattern}")
+  message(FATAL_ERROR "Cannot read the vendored wlroots version from ${_wlroots_meson_file}")
+endif()
+set(WLROOTS_VERSION "${CMAKE_MATCH_1}")
+set(WLROOTS_VERSION_MAJOR "${CMAKE_MATCH_2}")
+set(WLROOTS_VERSION_MINOR "${CMAKE_MATCH_3}")
+set(WLROOTS_VERSION_PATCH "${CMAKE_MATCH_4}")
+set(_wlroots_module "wlroots-${WLROOTS_VERSION_MAJOR}.${WLROOTS_VERSION_MINOR}")
+
 find_program(MESON_EXECUTABLE meson REQUIRED)
 find_package(PkgConfig REQUIRED)
 execute_process(COMMAND "${MESON_EXECUTABLE}" --version
   OUTPUT_VARIABLE _wlcom_meson_version OUTPUT_STRIP_TRAILING_WHITESPACE
   COMMAND_ERROR_IS_FATAL ANY)
 if(_wlcom_meson_version VERSION_LESS "1.3.0")
-  message(FATAL_ERROR "wlroots 0.20.2 requires Meson >= 1.3.0")
+  message(FATAL_ERROR "wlroots ${WLROOTS_VERSION} requires Meson >= 1.3.0")
 endif()
 
 set(WLCOM_WLROOTS_RENDERERS "gles2,vulkan" CACHE STRING "wlroots renderers")
@@ -391,16 +406,10 @@ else()
   )
 endif()
 
-set(WLROOTS_VERSION 0.20.2)
-set(WLROOTS_VERSION_MAJOR 0)
-set(WLROOTS_VERSION_MINOR 20)
-set(WLROOTS_VERSION_PATCH 2)
-
-set(WLROOTS_SOURCE_DIR "${WLCOM_ROOT_DIR}/libs/wlroots")
 set(WLROOTS_BUILD_DIR "${CMAKE_BINARY_DIR}/_deps/wlroots-build")
 set(WLROOTS_INSTALL_DIR "${CMAKE_BINARY_DIR}/_deps/wlroots-install")
 set(WLROOTS_LIBRARY
-  "${WLROOTS_INSTALL_DIR}/lib/libwlroots-0.20.a"
+  "${WLROOTS_INSTALL_DIR}/lib/lib${_wlroots_module}.a"
 )
 set(WLROOTS_PKGCONFIG_DIR
   "${CMAKE_BINARY_DIR}/_deps/wlroots-pkgconfig"
@@ -474,7 +483,7 @@ if(WLROOTS_RUNTIME_LIBRARY_DIRS)
 endif()
 
 file(MAKE_DIRECTORY
-  "${WLROOTS_INSTALL_DIR}/include/wlroots-0.20"
+  "${WLROOTS_INSTALL_DIR}/include/${_wlroots_module}"
   "${WLROOTS_BUILD_DIR}/protocol"
   "${WLROOTS_PKGCONFIG_DIR}"
 )
@@ -585,18 +594,18 @@ endif()
 # Expose the Meson-built static archive to CMake through the same pkg-config
 # contract that upstream wlroots installs. The archive and generated headers
 # are produced by wlroots_external before consumers are linked.
-file(WRITE "${WLROOTS_PKGCONFIG_DIR}/wlroots-0.20.pc"
+file(WRITE "${WLROOTS_PKGCONFIG_DIR}/${_wlroots_module}.pc"
 "prefix=${WLROOTS_INSTALL_DIR}
 exec_prefix=\${prefix}
 libdir=\${prefix}/lib
-includedir=\${prefix}/include/wlroots-0.20
+includedir=\${prefix}/include/${_wlroots_module}
 
 Name: wlroots
 Description: WLCOM upstream wlroots build
 Version: ${WLROOTS_VERSION}
 Requires: wayland-server wayland-client libdrm xkbcommon pixman-1 egl gbm glesv2 vulkan lcms2 libudev libseat libdisplay-info libinput xcb xcb-composite xcb-dri3 xcb-ewmh xcb-icccm xcb-present xcb-render xcb-renderutil xcb-res xcb-shm xcb-xfixes xcb-xinput
 Cflags: -I\${includedir} -I${WLROOTS_BUILD_DIR}/protocol -DWLR_USE_UNSTABLE
-Libs: -L\${libdir} -lwlroots-0.20 -ldl -lm -lrt
+Libs: -L\${libdir} -l${_wlroots_module} -ldl -lm -lrt
 
 wlroots_version=${WLROOTS_VERSION}
 wlroots_version_major=${WLROOTS_VERSION_MAJOR}
@@ -628,12 +637,12 @@ endforeach()
 # disk, find_library() would settle on a system libwlroots-0.20.so (Arch's
 # wlroots0.20), which lacks symbols the compositor links against, e.g.
 # ext_workspace_handle_v1_interface. Name the vendored archive up front.
-set("pkgcfg_lib_WLCOM_WLROOTS_wlroots-0.20" "${WLROOTS_LIBRARY}" CACHE FILEPATH
+set("pkgcfg_lib_WLCOM_WLROOTS_${_wlroots_module}" "${WLROOTS_LIBRARY}" CACHE FILEPATH
   "The vendored wlroots archive" FORCE
 )
 
 pkg_check_modules(WLCOM_WLROOTS REQUIRED IMPORTED_TARGET GLOBAL
-  "wlroots-0.20=${WLROOTS_VERSION}"
+  "${_wlroots_module}=${WLROOTS_VERSION}"
 )
 
 # Keep the selected dependency metadata visible to compositor pkg-config lookups.

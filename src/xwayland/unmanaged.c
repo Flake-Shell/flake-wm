@@ -2,7 +2,6 @@
 //
 // SPDX-License-Identifier: GPL-1.0-or-later
 
-#include <float.h>
 #include <stdlib.h>
 
 #include <wlr/types/wlr_compositor.h>
@@ -33,6 +32,7 @@ struct xwayland_unmanaged {
     // struct wl_listener request_fullscreen;
 
     struct wl_listener set_geometry;
+    struct wl_listener set_opacity;
     struct wl_listener set_override_redirect;
 
     struct wlr_seat_pointer_grab pointer_grab;
@@ -203,7 +203,7 @@ static uint32_t unmanaged_pointer_grab_button(struct wlr_seat_pointer_grab *grab
 
     struct xwayland_unmanaged *unmanaged = grab->data;
     struct wlr_surface *surface = unmanaged->wlr_xwayland_surface->surface;
-    wlr_seat_pointer_enter(grab->seat, surface, FLT_MAX, FLT_MAX);
+    wlr_seat_pointer_enter(grab->seat, surface, XWAYLAND_POINTER_OUTSIDE, XWAYLAND_POINTER_OUTSIDE);
     wlr_seat_pointer_send_button(grab->seat, time, button, state);
     /* clear focus to eat the release button event */
     wlr_seat_pointer_clear_focus(grab->seat);
@@ -315,17 +315,32 @@ static void unmanaged_handle_node_destroy(struct wl_listener *listener, void *da
     unmanaged->surface_node = NULL;
 }
 
+/** Apply the XWM opacity to the override-redirect window. */
+static void unmanaged_handle_set_opacity(struct wl_listener *listener, void *data)
+{
+    struct xwayland_unmanaged *unmanaged = wl_container_of(listener, unmanaged, set_opacity);
+    if (unmanaged->surface_node) {
+        struct ky_scene_buffer *buffer = ky_scene_buffer_from_node(unmanaged->surface_node);
+        ky_scene_buffer_set_opacity(buffer, unmanaged->wlr_xwayland_surface->opacity);
+    }
+}
+
 static void unmanaged_handle_associate(struct wl_listener *listener, void *data)
 {
     struct xwayland_unmanaged *unmanaged = wl_container_of(listener, unmanaged, associate);
     struct wlr_xwayland_surface *wlr_xwayland_surface = unmanaged->wlr_xwayland_surface;
 
-    unmanaged->unmap.notify = unmanaged_handle_unmap;
-    wl_signal_add(&wlr_xwayland_surface->surface->events.unmap, &unmanaged->unmap);
-
     struct view_layer *layer = view_manager_get_layer(LAYER_UNMANAGED, false);
     struct ky_scene_surface *scene_surface =
         ky_scene_surface_create(layer->tree, wlr_xwayland_surface->surface);
+    if (!scene_surface) {
+        wl_resource_post_no_memory(wlr_xwayland_surface->surface->resource);
+        return;
+    }
+
+    unmanaged->unmap.notify = unmanaged_handle_unmap;
+    wl_signal_add(&wlr_xwayland_surface->surface->events.unmap, &unmanaged->unmap);
+
     unmanaged->surface_node = &scene_surface->buffer->node;
     ky_scene_node_set_enabled(unmanaged->surface_node, false);
     input_event_node_create(unmanaged->surface_node, &xwayland_unmanaged_event_node_impl,
@@ -334,7 +349,7 @@ static void unmanaged_handle_associate(struct wl_listener *listener, void *data)
 
     xwayland_surface_shape_select_input(wlr_xwayland_surface, true);
     xwayland_surface_apply_shape_region(wlr_xwayland_surface);
-    xwayland_read_wm_window_opacity(wlr_xwayland_surface->window_id);
+    unmanaged_handle_set_opacity(&unmanaged->set_opacity, NULL);
     xwayland_schedule_xwm_wake(unmanaged->xwayland);
 
     unmanaged->map.notify = unmanaged_handle_map;
@@ -342,11 +357,9 @@ static void unmanaged_handle_associate(struct wl_listener *listener, void *data)
     unmanaged->node_destroy.notify = unmanaged_handle_node_destroy;
     wl_signal_add(&unmanaged->surface_node->events.destroy, &unmanaged->node_destroy);
 
-    /* The initial Wayland commit can precede the X11 association. */
+    /* Override-redirect conversion can adopt an already mapped surface. */
     if (wlr_xwayland_surface->surface->mapped) {
         unmanaged_handle_map(&unmanaged->map, NULL);
-    } else if (wlr_surface_has_buffer(wlr_xwayland_surface->surface)) {
-        wlr_surface_map(wlr_xwayland_surface->surface);
     }
 }
 
@@ -357,7 +370,9 @@ static void unmanaged_handle_dissociate(struct wl_listener *listener, void *data
     ky_scene_node_destroy(unmanaged->surface_node);
 
     wl_list_remove(&unmanaged->map.link);
+    wl_list_init(&unmanaged->map.link);
     wl_list_remove(&unmanaged->unmap.link);
+    wl_list_init(&unmanaged->unmap.link);
 }
 
 static void unmanaged_handle_destroy(struct wl_listener *listener, void *data)
@@ -366,6 +381,7 @@ static void unmanaged_handle_destroy(struct wl_listener *listener, void *data)
 
     wl_list_remove(&unmanaged->link);
     wl_list_remove(&unmanaged->request_configure.link);
+    wl_list_remove(&unmanaged->set_opacity.link);
     wl_list_remove(&unmanaged->set_override_redirect.link);
     wl_list_remove(&unmanaged->request_activate.link);
     wl_list_remove(&unmanaged->associate.link);
@@ -383,7 +399,7 @@ static void unmanaged_handle_set_override_redirect(struct wl_listener *listener,
     struct xwayland_server *xwayland = unmanaged->xwayland;
 
     if (wlr_xwayland_surface->surface) {
-        if (wlr_xwayland_surface->surface->mapped) {
+        if (unmanaged->surface_node && wlr_xwayland_surface->surface->mapped) {
             unmanaged_handle_unmap(&unmanaged->unmap, NULL);
         }
         unmanaged_handle_dissociate(&unmanaged->dissociate, NULL);
@@ -416,6 +432,8 @@ void xwayland_unmanaged_create(struct xwayland_server *xwayland,
     wl_signal_add(&wlr_xwayland_surface->events.request_activate, &unmanaged->request_activate);
     unmanaged->request_configure.notify = unmanaged_handle_request_configure;
     wl_signal_add(&wlr_xwayland_surface->events.request_configure, &unmanaged->request_configure);
+    unmanaged->set_opacity.notify = unmanaged_handle_set_opacity;
+    wl_signal_add(&wlr_xwayland_surface->events.set_opacity, &unmanaged->set_opacity);
 
     unmanaged->set_override_redirect.notify = unmanaged_handle_set_override_redirect;
     wl_signal_add(&wlr_xwayland_surface->events.set_override_redirect,
@@ -439,21 +457,6 @@ static struct xwayland_unmanaged *xwayland_unmanaged_look_surface(struct xwaylan
         }
     }
     return NULL;
-}
-
-bool xwayland_unmanaged_set_opacity(struct xwayland_server *xwayland, xcb_window_t window_id,
-                                    float opacity)
-{
-    struct xwayland_unmanaged *unmanaged = xwayland_unmanaged_look_surface(xwayland, window_id);
-    if (!unmanaged) {
-        return false;
-    }
-
-    if (unmanaged->surface_node) {
-        ky_scene_buffer_set_opacity(ky_scene_buffer_from_node(unmanaged->surface_node), opacity);
-    }
-
-    return true;
 }
 
 bool xwayland_unmanaged_set_shape_region(struct xwayland_server *xwayland, xcb_window_t window_id,
