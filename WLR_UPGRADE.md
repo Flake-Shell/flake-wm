@@ -30,17 +30,21 @@ The range changes no public headers or protocol XML. The generated version heade
 | `c4ee2f0f` | Pointer constraints calculate the initial effective region even for a null region resource. flakewm already reads that region when the constraint is created. |
 | `5bf35375` | A null-buffer commit now clears explicit sync state. The custom scene clears its acquire point on buffer replacement and tracks release against the raw buffer for the current commit. |
 | `a89cbcd3` | libliftoff populates layer acceptance on test commits. The vendored build disables libliftoff. |
-| `ee497c4c` | XWM maps an already committed surface after association. flakewm installs listeners during association and still adopts already mapped surfaces during override-redirect conversion. |
+| `ee497c4c` | XWM maps an already committed surface after association. flakewm installs its map listener during association and no longer maps the surface itself. It still adopts already mapped surfaces during override-redirect conversion. Under gdb, 300 X11 stress rounds hit this path 13 times: every surface was still unmapped with our listener installed, and all 13 reached the flakewm map handlers (4 managed, 9 override-redirect). |
 | `681b994d` | DRM treats gamma reset as a no-op on CRTCs with no LUT and rejects real LUTs. The custom gamma path already checks the LUT size. |
 | `300577f3` | `wlr_surface_synced_init` can clean up before initialization completes. flakewm's synced-state callers already handle a false return. |
 | `63cc3831` | GLES2 uploads byte-aligned rows. The independent flakewm OpenGL renderer now does this for both full uploads and damage updates. |
-| `10d4d4cb` | GLES2 cleans up partially created textures on EGL context failure. The independent flakewm OpenGL renderer now checks context binding before upload, update, and DMA-BUF import. |
+| `10d4d4cb` | GLES2 cleans up partially created textures on EGL context failure. flakewm never creates the wlroots GLES2 renderer, so the fix is ported to its own OpenGL renderer: upload, update, DMA-BUF import, and texture invalidation fail cleanly without the EGL context. Texture destruction skips glDeleteTextures() in that case, because texture names are per context and the in-process Qt shim may own the current one. |
 | `4748d7d6` | Version bump. CMake reads the version from the vendored Meson definition, and Fedora's bundled dependency metadata reports 0.20.3. |
 
 ## Validation
 
 - `diff -rq` of `libs/wlroots` against the upstream `0.20.3` archive shows no differences.
-- `ctest --test-dir build` passes all 17 tests, including `scene-buffer-import`, which covers `9873a891` with the Pixman renderer.
+- CTest covers the adaptation with three client tests. Each runs in an isolated headless flakewm (`tests/run-headless-client.sh`), and each fails if flakewm does not exit cleanly afterwards:
+  - `scene-buffer-import` checks `9873a891` with the Pixman renderer. It runs a single failed upload, then repeats failed uploads with viewporter sources, subsurfaces, damage and NULL attaches.
+  - `xwayland-association` checks `ee497c4c` and `afaddba1`. Every managed and override-redirect window must appear in `_NET_CLIENT_LIST` after it is mapped and leave it after it is unmapped. Every managed window must also become `_NET_ACTIVE_WINDOW`, which only flakewm's own map handler causes. It is skipped without Xwayland.
+  - `syncobj-release` checks `5bf35375` with the OpenGL renderer: every replaced buffer, including after a NULL commit, must be released. It is skipped without a render node or explicit sync support.
+- The test session bus (`tests/session-bus.conf`) activates no D-Bus services, because an activated service would inherit the environment of the live session.
 - An ASan and UBSan build, with wlroots also instrumented and libwayland's `wl_list` calls interposed, ran in an isolated headless session with XWayland. It reported no errors on either renderer:
   - Pixman: 400 X11 stress rounds and 300 rounds of failed uploads. The X11 rounds covered opacity set before map, fast map and unmap, override-redirect conversion, and destroy while mapped. The failed-upload rounds included viewporter sources, subsurfaces, and NULL attaches.
   - OpenGL (`WLR_RENDER_DRM_DEVICE`): the same stress load, plus 40 rounds of `wp_linux_drm_syncobj_v1`. The syncobj rounds checked that the release point of each replaced buffer is signalled, including after a NULL commit (`5bf35375`).

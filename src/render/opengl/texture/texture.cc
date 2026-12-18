@@ -524,7 +524,11 @@ bool InvalidateTexture(ky_opengl_texture* texture) {
   }
 
   ky_egl_context prev_ctx = {};
-  ky_egl_make_current(texture->renderer->egl, &prev_ctx);
+  // Without our context the calls would bind into whatever context is
+  // current, such as the one of the in-process Qt shim.
+  if (!ky_egl_make_current(texture->renderer->egl, &prev_ctx)) {
+    return false;
+  }
   ky_opengl_push_debug(texture->renderer);
 
   glBindTexture(texture->target, texture->tex);
@@ -544,14 +548,19 @@ void DestroyTexture(ky_opengl_texture* texture) {
   }
 
   ky_egl_context prev_ctx = {};
-  ky_egl_make_current(texture->renderer->egl, &prev_ctx);
-  ky_opengl_push_debug(texture->renderer);
-
-  glDeleteTextures(1, &texture->tex);
+  if (ky_egl_make_current(texture->renderer->egl, &prev_ctx)) {
+    ky_opengl_push_debug(texture->renderer);
+    glDeleteTextures(1, &texture->tex);
+    ky_opengl_pop_debug(texture->renderer);
+    ky_egl_restore_context(&prev_ctx);
+  } else {
+    // Texture names are per context: deleting this name in another current
+    // context would free an unrelated texture. Leak the GL name instead.
+    LOG(ERROR) << "Cannot bind the EGL context; leaking GL texture "
+               << texture->tex;
+  }
+  // The EGL image belongs to the display and needs no current context.
   ky_egl_destroy_image(texture->renderer->egl, texture->image);
-
-  ky_opengl_pop_debug(texture->renderer);
-  ky_egl_restore_context(&prev_ctx);
 
   std::free(texture);
 }

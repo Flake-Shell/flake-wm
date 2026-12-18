@@ -179,6 +179,43 @@ foreach(index RANGE 0 ${protocols_last} 2)
   set(protocol_client_${name} "${code}" "${client_header}")
 endforeach()
 
+# Client side only, for test clients. wlroots already implements the server
+# side of these, so their code must not go into wlcom-protocols: the
+# interface symbols would be defined twice.
+set(client_only_protocols
+  viewporter ${WL_PROTOCOL_DIR}/stable/viewporter/viewporter.xml
+  linux-dmabuf-v1 ${WL_PROTOCOL_DIR}/stable/linux-dmabuf/linux-dmabuf-v1.xml
+  linux-drm-syncobj-v1 ${WL_PROTOCOL_DIR}/staging/linux-drm-syncobj/linux-drm-syncobj-v1.xml
+)
+list(LENGTH client_only_protocols client_only_length)
+math(EXPR client_only_last "${client_only_length} - 1")
+foreach(index RANGE 0 ${client_only_last} 2)
+  math(EXPR xml_index "${index} + 1")
+  list(GET client_only_protocols ${index} name)
+  list(GET client_only_protocols ${xml_index} xml)
+  cmake_path(GET xml STEM basename)
+
+  set(code "${CMAKE_CURRENT_BINARY_DIR}/${basename}-client-protocol.c")
+  set(client_header "${CMAKE_CURRENT_BINARY_DIR}/${basename}-client-protocol.h")
+
+  add_custom_command(
+    OUTPUT "${code}"
+    COMMAND "${WAYLAND_SCANNER_EXECUTABLE}" private-code "${xml}" "${code}"
+    DEPENDS "${xml}" ${_wlcom_scanner_dependency}
+    VERBATIM
+  )
+  add_custom_command(
+    OUTPUT "${client_header}"
+    COMMAND "${WAYLAND_SCANNER_EXECUTABLE}" client-header "${xml}" "${client_header}"
+    DEPENDS "${xml}" ${_wlcom_scanner_dependency}
+    VERBATIM
+  )
+
+  list(APPEND protocol_outputs "${code}")
+  list(APPEND protocol_names "${name}")
+  set(protocol_client_${name} "${code}" "${client_header}")
+endforeach()
+
 # Every generated file is listed by more than one target below. Funnel the
 # generation through one target so parallel builds never run a rule twice.
 add_custom_target(wlcom-protocol-sources DEPENDS ${protocol_outputs})

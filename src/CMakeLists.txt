@@ -814,14 +814,39 @@ endif()
 
 find_program(WLCOM_TEST_DBUS_RUN_SESSION dbus-run-session)
 if(WLCOM_TEST_DBUS_RUN_SESSION AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  # Client tests for the wlroots 0.20.3 adaptation, see WLR_UPGRADE.md. Each
+  # runs in an isolated headless flakewm; exit code 77 means skipped.
+  set(_headless_client "${PROJECT_SOURCE_DIR}/tests/run-headless-client.sh")
+  set(_test_bus --config-file=${PROJECT_SOURCE_DIR}/tests/session-bus.conf)
+
   add_executable(scene-buffer-import-test "${PROJECT_SOURCE_DIR}/tests/scene-buffer-import.c")
   target_compile_definitions(scene-buffer-import-test PRIVATE _POSIX_C_SOURCE=200809L)
   target_link_libraries(scene-buffer-import-test PRIVATE wlcom-client-protocol-xdg-shell
-    PkgConfig::WAYLAND_CLIENT)
+    wlcom-client-protocol-viewporter PkgConfig::WAYLAND_CLIENT)
   add_test(NAME scene-buffer-import
-    COMMAND "${WLCOM_TEST_DBUS_RUN_SESSION}" -- sh "${PROJECT_SOURCE_DIR}/tests/run-scene-buffer-import.sh"
-      "$<TARGET_FILE:flakewm>" "$<TARGET_FILE:scene-buffer-import-test>")
-  set_tests_properties(scene-buffer-import PROPERTIES TIMEOUT 30)
+    COMMAND "${WLCOM_TEST_DBUS_RUN_SESSION}" ${_test_bus} -- sh "${_headless_client}"
+      "$<TARGET_FILE:flakewm>" pixman 0 "Failed to upload buffer"
+      "$<TARGET_FILE:scene-buffer-import-test>")
+  set_tests_properties(scene-buffer-import PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77)
+
+  add_executable(syncobj-release-test "${PROJECT_SOURCE_DIR}/tests/syncobj-release.c")
+  target_link_libraries(syncobj-release-test PRIVATE wlcom-client-protocol-xdg-shell
+    wlcom-client-protocol-linux-dmabuf-v1 wlcom-client-protocol-linux-drm-syncobj-v1
+    PkgConfig::WLCOM_DEPS PkgConfig::WAYLAND_CLIENT)
+  add_test(NAME syncobj-release
+    COMMAND "${WLCOM_TEST_DBUS_RUN_SESSION}" ${_test_bus} -- sh "${_headless_client}"
+      "$<TARGET_FILE:flakewm>" gl 0 - "$<TARGET_FILE:syncobj-release-test>")
+  set_tests_properties(syncobj-release PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77)
+
+  if(HAVE_XWAYLAND)
+    add_executable(xwayland-association-test
+      "${PROJECT_SOURCE_DIR}/tests/xwayland-association.c")
+    target_link_libraries(xwayland-association-test PRIVATE PkgConfig::WLCOM_DEPS)
+    add_test(NAME xwayland-association
+      COMMAND "${WLCOM_TEST_DBUS_RUN_SESSION}" ${_test_bus} -- sh "${_headless_client}"
+        "$<TARGET_FILE:flakewm>" pixman 1 - "$<TARGET_FILE:xwayland-association-test>")
+    set_tests_properties(xwayland-association PROPERTIES TIMEOUT 120 SKIP_RETURN_CODE 77)
+  endif()
 
   add_executable(ai-input-use-test "${PROJECT_SOURCE_DIR}/tests/ai-input-use.c")
   target_compile_definitions(ai-input-use-test PRIVATE _POSIX_C_SOURCE=200809L)
@@ -830,13 +855,13 @@ if(WLCOM_TEST_DBUS_RUN_SESSION AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     wlcom-client-protocol-wlr-virtual-pointer-v1
     PkgConfig::WAYLAND_CLIENT)
   add_test(NAME ai-input-use
-    COMMAND "${WLCOM_TEST_DBUS_RUN_SESSION}" -- sh "${PROJECT_SOURCE_DIR}/tests/run-ai-input-use.sh"
+    COMMAND "${WLCOM_TEST_DBUS_RUN_SESSION}" ${_test_bus} -- sh "${PROJECT_SOURCE_DIR}/tests/run-ai-input-use.sh"
       "$<TARGET_FILE:flakewm>" "$<TARGET_FILE:ai-input-use-test>" 1)
   add_test(NAME ai-input-use-disabled
-    COMMAND "${WLCOM_TEST_DBUS_RUN_SESSION}" -- sh "${PROJECT_SOURCE_DIR}/tests/run-ai-input-use.sh"
+    COMMAND "${WLCOM_TEST_DBUS_RUN_SESSION}" ${_test_bus} -- sh "${PROJECT_SOURCE_DIR}/tests/run-ai-input-use.sh"
       "$<TARGET_FILE:flakewm>" "$<TARGET_FILE:ai-input-use-test>" 0)
   add_test(NAME ai-input-use-revoke
-    COMMAND "${WLCOM_TEST_DBUS_RUN_SESSION}" -- sh "${PROJECT_SOURCE_DIR}/tests/run-ai-input-use.sh"
+    COMMAND "${WLCOM_TEST_DBUS_RUN_SESSION}" ${_test_bus} -- sh "${PROJECT_SOURCE_DIR}/tests/run-ai-input-use.sh"
       "$<TARGET_FILE:flakewm>" "$<TARGET_FILE:ai-input-use-test>" revoke)
   set_tests_properties(ai-input-use ai-input-use-disabled ai-input-use-revoke PROPERTIES TIMEOUT 30)
 endif()
