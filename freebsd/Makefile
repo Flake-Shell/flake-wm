@@ -1,6 +1,7 @@
 PORTNAME=	flakewm
-DISTVERSION=	3.0.8
-DISTVERSIONSUFFIX=	-gxde1
+DISTVERSION=	3.0.9
+DISTVERSIONSUFFIX=	-gxde2
+PORTREVISION=	1
 CATEGORIES=	x11-wm wayland
 # FLAKEWM_SRC=/path/to/flake-wm builds that checkout (working tree included,
 # build/ left out) instead of the release tarball, like arch/PKGBUILD does.

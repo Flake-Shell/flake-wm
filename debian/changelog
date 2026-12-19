@@ -1,3 +1,11 @@
+flakewm (3.0.9-gxde2) UNRELEASED; urgency=medium
+
+  * 触控板默认启用自然滚动
+  * 修复输入设备设置（如自然滚动）未立即写入 config.json，异常退出或
+    重启后丢失的问题
+
+ -- shenmo <shenmo@spark-app.store>  Sat, 19 Dec 2026 19:20:00 +0800
+
 flakewm (3.0.9-gxde1) UNRELEASED; urgency=medium
 
   * Upgrade Wlroots version to 0.20.3.
