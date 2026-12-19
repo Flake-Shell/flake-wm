@@ -1227,6 +1227,11 @@ void input_write_config(struct input *input)
         WRITE_CONFIG(repeat_delay, int);
         WRITE_CONFIG(repeat_rate, int);
     }
+
+    /* Persist input changes immediately.  Without this the config only
+     * reaches disk when the compositor shuts down cleanly, so a crash or an
+     * abrupt session exit silently loses settings such as natural scrolling. */
+    config_manager_sync();
 }
 
 #undef WRITE_CONFIG

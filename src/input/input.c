@@ -260,6 +260,10 @@ static void input_get_default_state(struct input *input, struct input_state *sta
      * so that a tap simulates a left click and a two-finger tap simulates a right click */
     if (input->prop.tap_finger_count > 0) {
         state->tap_to_click = true;
+        /* natural scrolling is the expected default on touchpads */
+        if (input->prop.has_natural_scroll) {
+            state->natural_scroll = true;
+        }
     }
 }
 
@@ -315,6 +319,9 @@ static struct input *input_create(const char *name, struct wlr_input_device *wlr
      * a tap simulates a left click and a two-finger tap simulates a right click */
     if (input->prop.tap_finger_count > 0) {
         state.tap_to_click = input->default_state.tap_to_click;
+        if (input->prop.has_natural_scroll) {
+            state.natural_scroll = input->default_state.natural_scroll;
+        }
     }
     bool found = input_read_config(input, &state);
     if (!found) {
