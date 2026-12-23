@@ -852,6 +852,22 @@ if(WLCOM_TEST_DBUS_RUN_SESSION AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
   set_tests_properties(syncobj-release-fallback PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77
     ENVIRONMENT FLAKEWM_TEST_OUTPUTS=0)
 
+  # Copies a window into shm buffers with and without row padding, which the
+  # OpenGL renderer reads back in one call each.
+  add_executable(capture-readback-test "${PROJECT_SOURCE_DIR}/tests/capture-readback.c")
+  target_compile_definitions(capture-readback-test PRIVATE _GNU_SOURCE)
+  target_link_libraries(capture-readback-test PRIVATE wlcom-client-protocol-xdg-shell
+    wlcom-client-protocol-ext-foreign-toplevel-list-v1
+    wlcom-client-protocol-ext-image-capture-source-v1
+    wlcom-client-protocol-ext-image-copy-capture-v1 PkgConfig::WAYLAND_CLIENT)
+  foreach(_renderer gl pixman)
+    add_test(NAME capture-readback-${_renderer}
+      COMMAND "${WLCOM_TEST_DBUS_RUN_SESSION}" ${_test_bus} -- sh "${_headless_client}"
+        "$<TARGET_FILE:flakewm>" ${_renderer} 0 - "$<TARGET_FILE:capture-readback-test>")
+    set_tests_properties(capture-readback-${_renderer} PROPERTIES TIMEOUT 60
+      SKIP_RETURN_CODE 77)
+  endforeach()
+
   if(HAVE_XWAYLAND)
     add_executable(xwayland-association-test
       "${PROJECT_SOURCE_DIR}/tests/xwayland-association.c")

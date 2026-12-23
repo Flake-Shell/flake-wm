@@ -614,6 +614,9 @@ static struct wlr_renderer *ky_opengl_renderer_create(struct ky_egl *egl)
     renderer->exts.EXT_read_format_bgra =
         !egl->is_gles || epoxy_has_gl_extension("GL_EXT_read_format_bgra");
 
+    renderer->exts.pack_row_length = !egl->is_gles || epoxy_gl_version() >= 30 ||
+                                     epoxy_has_gl_extension("GL_NV_pack_subimage");
+
     renderer->exts.EXT_texture_type_2_10_10_10_REV =
         epoxy_has_gl_extension("GL_EXT_texture_type_2_10_10_10_REV");
 

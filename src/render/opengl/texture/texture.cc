@@ -199,9 +199,33 @@ bool ReadPixels(wlr_texture* wlr_texture,
         static_cast<unsigned char*>(options->data) +
         static_cast<size_t>(options->dst_y) * options->stride +
         static_cast<size_t>(options->dst_x) * fmt->bytes_per_block;
-    for (int y = 0; y < src.height; y++) {
-      glReadPixels(src.x, src.y + y, src.width, 1, fmt->gl_format, fmt->gl_type,
-                   data + static_cast<size_t>(y) * options->stride);
+    // Each glReadPixels() call waits for the GPU. Reading row by row makes a
+    // window-sized capture wait about a thousand times, so read all rows in
+    // one call whenever the destination layout allows it.
+    const bool tight = options->stride ==
+                       static_cast<uint64_t>(src.width) * fmt->bytes_per_block;
+    const bool row_length = !tight && texture->renderer->exts.pack_row_length &&
+                            options->stride % fmt->bytes_per_block == 0 &&
+                            row_pixels <= INT32_MAX;
+    if (tight || row_length) {
+      GLint previous_row_length = 0;
+      if (row_length) {
+        glGetIntegerv(GL_PACK_ROW_LENGTH, &previous_row_length);
+        glPixelStorei(GL_PACK_ROW_LENGTH, static_cast<GLint>(row_pixels));
+      }
+      glReadPixels(src.x, src.y, src.width, src.height, fmt->gl_format,
+                   fmt->gl_type, data);
+      if (row_length) {
+        glPixelStorei(GL_PACK_ROW_LENGTH, previous_row_length);
+      }
+    } else {
+      // GLES 2.0 without GL_NV_pack_subimage cannot skip the padding at the
+      // end of each destination row.
+      for (int y = 0; y < src.height; y++) {
+        glReadPixels(src.x, src.y + y, src.width, 1, fmt->gl_format,
+                     fmt->gl_type,
+                     data + static_cast<size_t>(y) * options->stride);
+      }
     }
     ok = glGetError() == GL_NO_ERROR;
   }

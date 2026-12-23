@@ -67,6 +67,8 @@ struct ky_opengl_renderer {
         bool EXT_disjoint_timer_query;
         bool core_timer_query;
         bool KHR_robustness;
+        /* GL_PACK_ROW_LENGTH: desktop GL, GLES 3.0 or GL_NV_pack_subimage */
+        bool pack_row_length;
     } exts;
 
     struct {
