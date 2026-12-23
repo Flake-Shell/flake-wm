@@ -23,6 +23,8 @@ struct idle_manager {
 
     struct wl_list idles;
     bool inhibited;
+    bool inhibited_by_client;
+    bool session_locked;
 
     struct wl_listener display_destroy;
     struct wl_listener server_destroy;
@@ -371,6 +373,22 @@ static void handle_server_destroy(struct wl_listener *listener, void *data)
     free(idle_manager);
 }
 
+static void idle_manager_update_inhibited(void)
+{
+    bool inhibited = idle_manager->inhibited_by_client && !idle_manager->session_locked;
+    if (idle_manager->inhibited == inhibited) {
+        return;
+    }
+    idle_manager->inhibited = inhibited;
+
+    struct idle *idle;
+    wl_list_for_each(idle, &idle_manager->idles, link) {
+        if (idle->support_inhibit) {
+            idle_reset_timer(idle);
+        }
+    }
+}
+
 bool idle_manager_create(struct server *server)
 {
     idle_manager = calloc(1, sizeof(struct idle_manager));
@@ -405,17 +423,23 @@ bool idle_manager_create(struct server *server)
 
 void idle_manager_set_inhibited(bool inhibited)
 {
-    if (idle_manager->inhibited == inhibited) {
+    if (!idle_manager) {
         return;
     }
-    idle_manager->inhibited = inhibited;
+    idle_manager->inhibited_by_client = inhibited;
+    idle_manager_update_inhibited();
+}
 
-    struct idle *idle;
-    wl_list_for_each(idle, &idle_manager->idles, link) {
-        if (idle->support_inhibit) {
-            idle_reset_timer(idle);
-        }
+// While the session is locked, client idle inhibitors must not keep the
+// display awake; lock-screen idle handling is owned by the session's power
+// service. The client requests are remembered and restored on unlock.
+void idle_manager_set_session_locked(bool locked)
+{
+    if (!idle_manager || idle_manager->session_locked == locked) {
+        return;
     }
+    idle_manager->session_locked = locked;
+    idle_manager_update_inhibited();
 }
 
 void idle_manager_notify_activity(struct seat *seat)

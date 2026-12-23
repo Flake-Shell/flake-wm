@@ -497,6 +497,7 @@ static void handle_unlock(struct wl_listener *listener, void *data)
     struct session_lock *lock = wl_container_of(listener, lock, unlock);
     kywc_log(KYWC_INFO, "session unlocked");
     session_lock_destroy(lock, true);
+    idle_manager_set_session_locked(false);
     hyprland_lock_notify_set_locked(false);
 }
 
@@ -510,6 +511,7 @@ static void handle_lock_abandoned(struct wl_listener *listener, void *data)
     if (!lock->locked_sent && !lock->replaces_abandoned) {
         kywc_log(KYWC_WARN, "session lock client disappeared before locking completed");
         session_lock_destroy(lock, true);
+        idle_manager_set_session_locked(false);
         return;
     }
 
@@ -589,6 +591,7 @@ static void handle_new_lock(struct wl_listener *listener, void *data)
     }
     ai_input_use_revoke();
     manager->lock = lock;
+    idle_manager_set_session_locked(true);
     stop_lock_recovery();
 
     input_manager_for_each_seat(cancel_seat_grabs, NULL);
@@ -629,6 +632,7 @@ static void session_lock_manager_destroy(void)
     if (manager->lock) {
         session_lock_destroy(manager->lock, false);
     }
+    idle_manager_set_session_locked(false);
 
     listener_remove(&manager->new_lock);
     listener_remove(&manager->new_output);

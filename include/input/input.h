@@ -170,6 +170,9 @@ struct view;
 /* an idle inhibitor is attached to one of the view's surfaces */
 bool idle_inhibit_view_is_inhibiting(struct view *view);
 
+/* ignore client idle inhibitors while the session is locked */
+void idle_manager_set_session_locked(bool locked);
+
 /* hyprland_global_shortcuts_manager_v1 registrations, stops when the iterator returns true */
 typedef bool (*hyprland_global_shortcut_iterator_func_t)(const char *app_id, const char *id,
                                                          const char *description,
