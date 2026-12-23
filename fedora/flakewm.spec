@@ -4,13 +4,13 @@
 
 # Version/Release/gxde_rev 由 update-pkgver 从 debian/changelog 同步 ・ update-pkgver keeps
 # Version, Release and gxde_rev in step with debian/changelog.
-%global gxde_rev gxde2
+%global gxde_rev gxde4
 # git 标签与 Debian 版本号相同，例如 3.0.5-gxde1 ・ The git tag is the Debian version, e.g. 3.0.5-gxde1.
 %global tag %{version}-%{gxde_rev}
 
 Name:           flakewm
 Version:        3.0.9
-Release:        3%{?dist}
+Release:        4%{?dist}
 Summary:        GXDE Wayland compositor
 
 License:        Apache-2.0 AND BSD-3-Clause AND GPL-1.0-or-later AND GPL-2.0-or-later AND GPL-3.0-or-later AND LGPL-2.1-or-later AND MIT AND MIT-CMU AND MulanPSL-2.0
@@ -180,6 +180,10 @@ fi
 %{_datadir}/wayland-sessions/gxde-flakewm.desktop
 
 %changelog
+* Wed Dec 23 2026 shenmo <shenmo@spark-app.store> - 3.0.9-4
+- 锁屏期间忽略客户端的空闲抑制（zwp_idle_inhibit），解锁后恢复，
+  避免全屏视频等应用让锁屏后无法自动息屏或待机。
+
 * Tue 22 Dec 2026 CharOfString <root@charofstring.cc> - 3.0.9-3
 - GXDE会话默认广播GXDE AI输入协议
 - GXDE会话自动探测seatd/logind后端

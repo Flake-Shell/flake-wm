@@ -1,3 +1,10 @@
+flakewm (3.0.9-gxde4) UNRELEASED; urgency=medium
+
+  * 锁屏期间忽略客户端的空闲抑制（zwp_idle_inhibit），解锁后恢复，
+    避免全屏视频等应用让锁屏后无法自动息屏或待机。
+
+ -- shenmo <shenmo@spark-app.store>  Wed, 23 Dec 2026 13:06:21 +0800
+
 flakewm (3.0.9-gxde3) UNRELEASED; urgency=medium
 
   * GXDE会话默认广播GXDE AI输入协议
