@@ -215,26 +215,45 @@ unset DTK2_XWAYLAND
 
 # export FLAKEWM_DONOT_BROADCAST_TLPM=ON
 
-# The logic of libseat is that seatd is the 1st priority backend, and then
-# logind. We are currently using LightDM with logind (The current developing
-# GXDE Display manager is based on SDDM, which is also using logind), and hence
-# we are forcing the backend to logind.
-#
-# Unfortunately, we're unable to auto detect which one to use automatically.
-#
-# Don't be overwhelmed if you are a seatd user. If you are really using seatd,
-# You may simply comment out the following if block.
+# libseat tries seatd first and logind second. A seatd that merely happens to be
+# running would then compete with the logind session opened by the display
+# manager, and the compositor fails to start. Pick the backend here instead:
+#   1. LIBSEAT_BACKEND set by the user always wins, for example
+#      LIBSEAT_BACKEND=logind or LIBSEAT_BACKEND=seatd.
+#   2. logind, when it manages this session and has assigned a seat to it.
+#   3. seatd, when its socket is accessible to the current user.
+#   4. Otherwise leave the choice to libseat.
 # -----------------------------------------------------------------------------
-# libseat的逻辑如下：在有Seatd的情况下优先使用seatd，而GXDE（无论是当前GXDE正在使用的
-# LightDM还是正在开发的基于SDDM的GXDE Display Manager）都使用logind。故而我们强制使用
-# logind作为后端。
-#
-# 不幸的是，我们无法自动检测应该使用哪个后端。
-#
-# 如果您是seatd用户，您也无须担心，只需要注释掉下方这个if块即可。
-if [ -z "$LIBSEAT_BACKEND" ] && [ -n "$XDG_SESSION_ID" ] && [ -d /run/systemd/seats ]; then
-    export LIBSEAT_BACKEND=logind
+# libseat 优先尝试 seatd，其次才是 logind。如果 seatd 只是恰好在运行，它会与显示
+# 管理器创建的 logind 会话冲突，导致合成器无法启动。因此在此处选择后端：
+#   1. 用户设置的 LIBSEAT_BACKEND 始终优先，例如 LIBSEAT_BACKEND=logind 或
+#      LIBSEAT_BACKEND=seatd。
+#   2. 当前会话由 logind 管理且已分配 seat 时，使用 logind。
+#   3. 当前用户可以访问 seatd 的套接字时，使用 seatd。
+#   4. 其余情况交给 libseat 自行选择。
+detect_libseat_backend() {
+    local seat seatd_socket="${SEATD_SOCK:-/run/seatd.sock}"
+
+    # Without a seat (for example over SSH) logind cannot hand out devices.
+    seat=$(loginctl show-session "${XDG_SESSION_ID:-auto}" -p Seat 2> /dev/null)
+    if [ -n "${seat#Seat=}" ]; then
+        echo logind
+    elif [ -S "$seatd_socket" ] && [ -r "$seatd_socket" ] && [ -w "$seatd_socket" ]; then
+        echo seatd
+    fi
+}
+
+if [ -z "${LIBSEAT_BACKEND:-}" ]; then
+    LIBSEAT_BACKEND=$(detect_libseat_backend)
+    if [ -n "$LIBSEAT_BACKEND" ]; then
+        export LIBSEAT_BACKEND
+    else
+        # libseat rejects an empty value, so the variable must be unset.
+        unset LIBSEAT_BACKEND
+    fi
 fi
+unset -f detect_libseat_backend
+echo "startflakewm: libseat backend: ${LIBSEAT_BACKEND:-chosen by libseat}" >&2
 
 # Advertise GXDE AI input protocol by default.
 # You may simply comment this line out if you want to disable it.
