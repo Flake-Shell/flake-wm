@@ -1,3 +1,10 @@
+flakewm (3.0.9-gxde3) UNRELEASED; urgency=medium
+
+  * GXDE会话默认广播GXDE AI输入协议
+  * GXDE会话自动探测seatd/logind后端
+
+ -- CharOfString <root@charofstring.cc>  Tue, 22 Dec 2026 19:44:16 -0600
+
 flakewm (3.0.9-gxde2) UNRELEASED; urgency=medium
 
   * 触控板默认启用自然滚动

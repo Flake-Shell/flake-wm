@@ -10,7 +10,7 @@
 
 Name:           flakewm
 Version:        3.0.9
-Release:        2%{?dist}
+Release:        3%{?dist}
 Summary:        GXDE Wayland compositor
 
 License:        Apache-2.0 AND BSD-3-Clause AND GPL-1.0-or-later AND GPL-2.0-or-later AND GPL-3.0-or-later AND LGPL-2.1-or-later AND MIT AND MIT-CMU AND MulanPSL-2.0
@@ -180,6 +180,10 @@ fi
 %{_datadir}/wayland-sessions/gxde-flakewm.desktop
 
 %changelog
+* Tue 22 Dec 2026 CharOfString <root@charofstring.cc> - 3.0.9-3
+- GXDE会话默认广播GXDE AI输入协议
+- GXDE会话自动探测seatd/logind后端
+
 * Sat Dec 19 2026 shenmo <shenmo@spark-app.store> - 3.0.9-2
 - 触控板默认启用自然滚动
 - 修复输入设备设置（如自然滚动）未立即写入 config.json，异常退出或
