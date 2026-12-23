@@ -236,6 +236,12 @@ if [ -z "$LIBSEAT_BACKEND" ] && [ -n "$XDG_SESSION_ID" ] && [ -d /run/systemd/se
     export LIBSEAT_BACKEND=logind
 fi
 
+# Advertise GXDE AI input protocol by default.
+# You may simply comment this line out if you want to disable it.
+# -----------------------------------------------------------------------------
+# 默认启用GXDE AI输入协议，如需禁用请手动注释
+export FLAKEWM_AI_INPUT_USE="${FLAKEWM_AI_INPUT_USE:-1}"
+
 # export GDK_BACKEND=wayland
 # export WLR_DRM_NO_ATOMIC=1
 

@@ -190,11 +190,14 @@ wayland协议支持情况
 | :------------------------- | :------: | :--- |
 | gxde_identifier_v1         |    1     |      |
 | gxde_screenshot_manager_v1 |    1     |      |
-| gxde_ai_input_use_manager_v1 |  1    | 默认关闭，提供独立 AI 鼠标和键盘 |
+| gxde_ai_input_use_manager_v1 |  1    | GXDE 会话默认开启，其他会话默认关闭；提供独立 AI 鼠标和键盘 |
 
 ### GXDE AI 输入
 
-以 `FLAKEWM_AI_INPUT_USE=1` 启动合成器后，未通过 Wayland 安全上下文连接的客户端可以绑定
+GXDE 会话的启动脚本 `startflakewm` 默认设置 `FLAKEWM_AI_INPUT_USE=1`，预先将该变量设为 `0` 可以关闭。
+直接启动合成器或使用其他会话时，需要自行设置 `FLAKEWM_AI_INPUT_USE=1`。
+
+启用后，未通过 Wayland 安全上下文连接的客户端可以绑定
 `gxde_ai_input_use_manager_v1` 并请求一个控制会话。协议定义见
 [gxde-ai-input-use-v1.xml](../protocols/gxde-ai-input-use-v1.xml)。合成器一次接受一个申请或会话。
 
