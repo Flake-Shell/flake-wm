@@ -15,10 +15,10 @@
 # You should have received a copy of the GNU General Public License along with
 # this program. If not, see <https://www.gnu.org/licenses/>.
 # -----------------------------------------------------------------------------
-# 本脚本从debian/changelog中读取版本并且更新arch/PKGBUILD、fedora/flakewm.spec
-# 与freebsd/Makefile的版本
+# 本脚本从debian/changelog中读取版本并且更新arch/PKGBUILD、
+# fedora/flakewm.spec、freebsd/Makefile与CMakeLists.txt的版本
 # This script reads version from debian/changelog and update the version of
-# arch/PKGBUILD, fedora/flakewm.spec and freebsd/Makefile.
+# arch/PKGBUILD, fedora/flakewm.spec, freebsd/Makefile and CMakeLists.txt.
 #
 # usage: update-pkgver [-r PKGREL] [VERSION]
 
@@ -143,32 +143,8 @@ if [[ -f $spec ]]; then
     fi
 fi
 
-# FreeBSD: DISTVERSION 同 pkgver，DISTVERSIONSUFFIX 补全 git 标签；修订号不进包版本，
-# 所以 gxdeN 写成 PORTREVISION=N-1
-# FreeBSD: DISTVERSION is pkgver and DISTVERSIONSUFFIX completes the git tag. The suffix
-# is not part of the package version, so gxdeN becomes PORTREVISION=N-1.
-port="$repo_dir/freebsd/Makefile"
-if [[ -f $port ]]; then
-    grep -qE '^DISTVERSION=' "$port" && grep -qE '^DISTVERSIONSUFFIX=' "$port" ||
-        { echo "$port has no DISTVERSION/DISTVERSIONSUFFIX line" >&2; exit 1; }
-    portrevision=$((${release%%.*} - 1))
-    old=$(grep -E '^(DISTVERSION|DISTVERSIONSUFFIX|PORTREVISION)=' "$port" | tr -s '\t ' ' ' | paste -sd' ')
-    # PORTREVISION 紧跟在 DISTVERSIONSUFFIX 后，为 0 时省略 ・ PORTREVISION follows
-    # DISTVERSIONSUFFIX and is left out when it is 0.
-    awk -v ver="$pkgver" -v suffix="-$revision" -v rev="$portrevision" '
-        /^PORTREVISION=/ { next }
-        /^DISTVERSION=/ { print "DISTVERSION=\t" ver; next }
-        /^DISTVERSIONSUFFIX=/ {
-            print "DISTVERSIONSUFFIX=\t" suffix
-            if (rev > 0) print "PORTREVISION=\t" rev
-            next
-        }
-        { print }' "$port" > "$port.new"
-    mv "$port.new" "$port"
-    new="DISTVERSION= $pkgver DISTVERSIONSUFFIX= -$revision"
-    ((portrevision > 0)) && new+=" PORTREVISION= $portrevision"
-    echo "$old -> $new"
-    if [[ -f $repo_dir/freebsd/distinfo ]]; then
-        echo "freebsd/distinfo is stale now, run 'make makesum' in the port on FreeBSD" >&2
-    fi
+# FreeBSD: 由 bump-bsd 更新 port，并同步 CMakeLists.txt 的 project(VERSION)
+# FreeBSD: bump-bsd updates the port and project(VERSION) in CMakeLists.txt.
+if [[ -f $repo_dir/freebsd/Makefile ]]; then
+    "$repo_dir/bump-bsd" -r "${release%%.*}" "$pkgver-$revision"
 fi

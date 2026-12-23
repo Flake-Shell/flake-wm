@@ -266,8 +266,9 @@ from `project(VERSION)` plus a git hash. Do not treat `project(... VERSION
   `make FLAKEWM_SRC=/path/to/flake-wm package` from
   `/usr/ports/x11-wm/flakewm`. No fbdev backend or GXDE session launcher.
 - **Version bumps:** `debian/changelog` is the source of truth. Run
-  `./update-pkgver` to sync `arch/PKGBUILD`, `fedora/flakewm.spec`, and
-  `freebsd/Makefile`; `./pre-bump` prints a changelog trailer line.
+  `./update-pkgver` to sync `arch/PKGBUILD`, `fedora/flakewm.spec`,
+  `freebsd/Makefile`, and `project(VERSION)` in `CMakeLists.txt` (the last two
+  through `./bump-bsd`); `./pre-bump` prints a changelog trailer line.
 
 ## Running and Debugging
 

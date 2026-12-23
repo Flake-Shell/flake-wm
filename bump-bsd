@@ -5,7 +5,7 @@
 # 更新 FreeBSD port 的版本，并同步 CMakeLists.txt 的 project(VERSION)。
 # Bump the FreeBSD port together with project(VERSION) in CMakeLists.txt.
 #
-# usage: bump-bsd VERSION        (e.g. bump-bsd 3.0.9-flake1)
+# usage: bump-bsd [-r RELEASE] VERSION        (e.g. bump-bsd 3.0.9-flake1)
 #
 # libflakewm-client.so 的文件名取自 project(VERSION)，而 freebsd/pkg-plist 用的是
 # DISTVERSION。两者不一致时 make check-plist 会失败。
@@ -27,20 +27,26 @@ die() {
     exit 1
 }
 
+release=
 case "${1:-}" in
     -h|--help) usage; exit 0 ;;
+    -r|--release)
+        release=${2:-}
+        [[ $release =~ ^[1-9][0-9]*$ ]] || die "invalid release: $release"
+        shift 2
+        ;;
 esac
 (($# == 1)) || { usage >&2; exit 2; }
 
 # <上游版本>-<后缀><修订号>，与 git 标签相同 ・ Same form as the git tag.
-[[ $1 =~ ^([0-9]+(\.[0-9]+){1,3})-([a-z]*([1-9][0-9]*))$ ]] ||
+[[ $1 =~ ^([0-9]+(\.[0-9]+){1,3})-([A-Za-z]*([1-9][0-9]*)[0-9A-Za-z.]*)$ ]] ||
     die "invalid version: $1 (expected something like 3.0.9-flake1)"
 version=${BASH_REMATCH[1]}
 suffix=-${BASH_REMATCH[3]}
-# 后缀不进包版本，所以 flakeN 写成 PORTREVISION=N-1，与 update-pkgver 一致
+# 后缀不进包版本，所以 flakeN 写成 PORTREVISION=N-1，-r 可以指定另外的 N
 # The suffix is not part of the package version, so flakeN becomes
-# PORTREVISION=N-1, as in update-pkgver.
-portrevision=$((BASH_REMATCH[4] - 1))
+# PORTREVISION=N-1. -r gives another N.
+portrevision=$((${release:-${BASH_REMATCH[4]}} - 1))
 
 # 先检查再写入，避免只改了一半 ・ Check both files before writing either of them.
 for key in DISTVERSION DISTVERSIONSUFFIX; do
