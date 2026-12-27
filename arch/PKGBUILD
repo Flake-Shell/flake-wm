@@ -9,10 +9,11 @@ url="https://github.com/flake-wm/flake-wm"
 license=('GPL-1.0-or-later' 'GPL-2.0-or-later' 'GPL-3.0-or-later' 'LGPL-2.1-or-later' 'MIT' 'MIT-CMU'
          'MulanPSL-2.0' 'BSD-3-Clause' 'Apache-2.0')
 
+# Arch's libei package ships both libei and libeis; there is no separate libeis package.
 makedepends=('git' 'cmake' 'ninja' 'meson' 'pkgconf' 'gettext' 'glslang' 'hwdata' 'systemd' 'vulkan-headers'
              'wayland-protocols' 'qt6-base' 'qt6-declarative' 'qt6-5compat' 'cairo' 'glib2' 'json-c'
              'libdisplay-info' 'libdrm' 'libepoxy' 'libglvnd' 'libinput' 'libjpeg-turbo' 'libliftoff' 'libpng'
-             'librsvg' 'libei' 'libeis' 'libunwind' 'libxcb' 'libxkbcommon' 'mesa' 'openssl' 'pango' 'pixman' 'readline' 're2'
+             'librsvg' 'libei' 'libunwind' 'libxcb' 'libxkbcommon' 'mesa' 'openssl' 'pango' 'pixman' 'readline' 're2'
              'seatd' 'vulkan-icd-loader' 'wayland' 'xcb-util-errors' 'xcb-util-renderutil' 'xcb-util-wm'
              'xorg-xwayland')
 source=()
@@ -47,7 +48,7 @@ _pick() {
 
 package_flakewm() {
   depends=('cairo' 'glib2' 'json-c' 'libdisplay-info' 'libdrm' 'libepoxy' 'libglvnd' 'libinput'
-           'libjpeg-turbo' 'libliftoff' 'libpng' 'librsvg' 'libei' 'libeis' 'libunwind' 'libxcb' 'libxkbcommon' 'mesa'
+           'libjpeg-turbo' 'libliftoff' 'libpng' 'librsvg' 'libei' 'libunwind' 'libxcb' 'libxkbcommon' 'mesa'
            'openssl' 'pango' 'pixman' 'seatd' 'systemd-libs' 'vulkan-icd-loader' 'wayland' 'xcb-util-errors'
            'xcb-util-renderutil' 'xcb-util-wm' 'xorg-xwayland' 'libgcc' 'libstdc++' 'glibc'
            'readline' 're2')
