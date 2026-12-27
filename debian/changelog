@@ -1,3 +1,10 @@
+flakewm (3.1.0-gxde2) UNRELEASED; urgency=medium
+
+  * 修复 Arch 构建依赖：移除不存在的 libeis 包，Arch 的 libei 包已同时提供
+    libei 与 libeis
+
+ -- shenmo <shenmo@spark-app.store>  Sun, 27 Dec 2026 13:12:14 +0800
+
 flakewm (3.1.0-gxde1) UNRELEASED; urgency=medium
 
   * 构建启用 libeis，让 flakewm 会话广播 hyprland_input_capture_manager_v1，

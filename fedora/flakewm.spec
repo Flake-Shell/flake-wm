@@ -4,13 +4,13 @@
 
 # Version/Release/gxde_rev 由 update-pkgver 从 debian/changelog 同步 ・ update-pkgver keeps
 # Version, Release and gxde_rev in step with debian/changelog.
-%global gxde_rev gxde1
+%global gxde_rev gxde2
 # git 标签与 Debian 版本号相同，例如 3.0.5-gxde1 ・ The git tag is the Debian version, e.g. 3.0.5-gxde1.
 %global tag %{version}-%{gxde_rev}
 
 Name:           flakewm
 Version:        3.1.0
-Release:        1%{?dist}
+Release:        2%{?dist}
 Summary:        GXDE Wayland compositor
 
 License:        Apache-2.0 AND BSD-3-Clause AND GPL-1.0-or-later AND GPL-2.0-or-later AND GPL-3.0-or-later AND LGPL-2.1-or-later AND MIT AND MIT-CMU AND MulanPSL-2.0
@@ -180,6 +180,10 @@ fi
 %{_datadir}/wayland-sessions/gxde-flakewm.desktop
 
 %changelog
+* Sun Dec 27 2026 shenmo <shenmo@spark-app.store> - 3.1.0-2
+- 修复 Arch 构建依赖：移除不存在的 libeis 包，Arch 的 libei 包已同时提供
+  libei 与 libeis
+
 * Sun Dec 27 2026 shenmo <shenmo@spark-app.store> - 3.1.0-1
 - 构建启用 libeis，让 flakewm 会话广播 hyprland_input_capture_manager_v1，
   为 dde-cooperation 的 Wayland 输入后端提供 EIS 输入捕获
