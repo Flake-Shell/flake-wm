@@ -1,3 +1,11 @@
+flakewm (3.1.0-gxde5) UNRELEASED; urgency=medium
+
+  [ shenmo ]
+  * 修复部分 GPU 驱动上 blur 首级采样直接读取当前渲染目标会读到旧帧，
+    导致其他 blur 窗口反复闪烁、短暂失去模糊的问题
+
+ -- shenmo <shenmo@spark-app.store>  Wed, 30 Dec 2026 00:59:25 +0800
+
 flakewm (3.1.0-gxde4) UNRELEASED; urgency=medium
 
   * 允许用户调整主显卡（实验性）
