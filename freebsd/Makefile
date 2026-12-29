@@ -1,6 +1,6 @@
 PORTNAME=	flakewm
 DISTVERSION=	3.1.0
-DISTVERSIONSUFFIX=	-gxde2
+DISTVERSIONSUFFIX=	-gxde4
 PORTREVISION=	1
 CATEGORIES=	x11-wm wayland
 # FLAKEWM_SRC=/path/to/flake-wm builds that checkout (working tree included,

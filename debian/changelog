@@ -1,3 +1,10 @@
+flakewm (3.1.0-gxde4) UNRELEASED; urgency=medium
+
+  * 允许用户调整主显卡（实验性）
+  * 亮度控制检测Deepin相关DBus是否存在 有则直接使用startgxde 没有就用brightnessctl
+
+ -- CharOfString <root@charofstring.cc>  Tue, 29 Dec 2026 00:27:40 -0600
+
 flakewm (3.1.0-gxde3) UNRELEASED; urgency=medium
 
   [ shenmo ]

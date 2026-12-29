@@ -10,7 +10,7 @@
 
 Name:           flakewm
 Version:        3.1.0
-Release:        2%{?dist}
+Release:        4%{?dist}
 Summary:        GXDE Wayland compositor
 
 License:        Apache-2.0 AND BSD-3-Clause AND GPL-1.0-or-later AND GPL-2.0-or-later AND GPL-3.0-or-later AND LGPL-2.1-or-later AND MIT AND MIT-CMU AND MulanPSL-2.0
