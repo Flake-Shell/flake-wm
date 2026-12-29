@@ -220,7 +220,6 @@ static struct blur_data {
     struct blur_effect *effect;
     struct wl_list output_data;
     struct blur_output_data *current_output_data;
-    struct ky_opengl_texture *current_output_texture;
 
     float offset;
     uint32_t iterations;
@@ -500,6 +499,27 @@ static void render_iteration(struct glrtt_pool_texture *in, struct glrtt_pool_te
     KY_PROFILE_RENDER_ZONE_END(&blur_config.renderer->wlr_renderer);
 }
 
+/**
+ * Copy the current framebuffer contents below a blur window into a texture.
+ *
+ * Sampling the output buffer through a second texture view is not coherent on
+ * every driver: the render target's writes may not be resolved when the
+ * texture view is sampled. A blit from the render pass framebuffer reads the
+ * content that was actually rendered this frame.
+ */
+static void blur_source_copy(struct glrtt_pool_texture *dest, struct ky_opengl_buffer *src,
+                             const struct kywc_box *box)
+{
+    KY_PROFILE_RENDER_ZONE(&blur_config.renderer->wlr_renderer, gzone, __func__);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, src->fbo);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, dest->fbo);
+    glBlitFramebuffer(box->x, box->y, box->x + box->width, box->y + box->height, 0, 0,
+                      dest->width, dest->height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+    KY_PROFILE_RENDER_ZONE_END(&blur_config.renderer->wlr_renderer);
+}
+
 static struct glrtt_pool_texture *blur_first_down(struct blur_data *data,
                                                   struct ky_opengl_buffer *gl_buffer,
                                                   struct kywc_box *blur_src_box)
@@ -525,6 +545,16 @@ static struct glrtt_pool_texture *blur_first_down(struct blur_data *data,
         return NULL;
     }
 
+    /* The source texture is the whole blur box. Copying it before sampling
+     * keeps the blur independent of the render target aliasing path. */
+    struct glrtt_pool_texture *source_tex =
+        glrtt_pool_get_texture(glrtt_pool, blur_src_box->width, blur_src_box->height);
+    if (!source_tex) {
+        glrtt_pool_release_texture(glrtt_pool, out_tex);
+        return NULL;
+    }
+    blur_source_copy(source_tex, gl_buffer, blur_src_box);
+
     GLint viewport[4];
     glGetIntegerv(GL_VIEWPORT, viewport);
 
@@ -535,24 +565,9 @@ static struct glrtt_pool_texture *blur_first_down(struct blur_data *data,
     GLfloat pos_vertex[8] = { -1.0f, -1.0f, 1.0f, -1.0f, 1.0f, 1.0f, -1.0f, 1.0f };
     glVertexAttribPointer(first_down_prog->shaders.position, 2, GL_FLOAT, GL_FALSE, 0, pos_vertex);
 
-    struct ky_opengl_texture *gl_texture = data->current_output_texture;
-    if (!gl_texture) {
-        struct wlr_texture *src_tex =
-            ky_opengl_texture_from_buffer(&blur_config.renderer->wlr_renderer, gl_buffer->buffer);
-        gl_texture = ky_opengl_texture_from_wlr_texture(src_tex);
-    }
-    if (!gl_texture) {
-        return NULL;
-    }
-
-    int width = gl_texture->wlr_texture.width;
-    int height = gl_texture->wlr_texture.height;
-    struct kywc_fbox src_fbox = {
-        .x = blur_src_box->x * 1.0f / width,
-        .y = blur_src_box->y * 1.0f / height,
-        .width = blur_src_box->width * 1.0f / width,
-        .height = blur_src_box->height * 1.0f / height,
-    };
+    int width = source_tex->width;
+    int height = source_tex->height;
+    struct kywc_fbox src_fbox = { .x = 0, .y = 0, .width = 1.0f, .height = 1.0f };
     set_tex_matrix(extension_shaders->uv2tex, WL_OUTPUT_TRANSFORM_NORMAL, &src_fbox);
     glUniform2f(extension_shaders->min_uv, src_fbox.x, src_fbox.y);
     /**
@@ -567,11 +582,11 @@ static struct glrtt_pool_texture *blur_first_down(struct blur_data *data,
     glUniform2f(first_down_prog->shaders.halfpixel, 0.5f / width, 0.5f / height);
 
     glActiveTexture(GL_TEXTURE0);
-    glBindTexture(gl_texture->target, gl_texture->tex);
-    glTexParameteri(gl_texture->target, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(gl_texture->target, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(gl_texture->target, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(gl_texture->target, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glBindTexture(GL_TEXTURE_2D, source_tex->texture);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 
     glBindFramebuffer(GL_FRAMEBUFFER, out_tex->fbo);
     glViewport(0, 0, out_tex->width, out_tex->height);
@@ -580,15 +595,13 @@ static struct glrtt_pool_texture *blur_first_down(struct blur_data *data,
 
     glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    glBindTexture(gl_texture->target, 0);
+    glBindTexture(GL_TEXTURE_2D, 0);
 
     glDisableVertexAttribArray(first_down_prog->shaders.position);
     glUseProgram(0);
     glEnable(GL_BLEND);
 
-    if (!data->current_output_texture) {
-        wlr_texture_destroy(&gl_texture->wlr_texture);
-    }
+    glrtt_pool_release_texture(glrtt_pool, source_tex);
     KY_PROFILE_RENDER_ZONE_END(&blur_config.renderer->wlr_renderer);
     return out_tex;
 }
@@ -1055,16 +1068,9 @@ static bool blur_frame_render_begin(struct effect_entity *entity,
     struct blur_data *data = entity->user_data;
 
     if (transparency_disabled()) {
-        data->current_output_texture = NULL;
         data->current_output_data = NULL;
         return true;
     }
-
-    struct ky_opengl_render_pass *gl_pass =
-        ky_opengl_render_pass_from_wlr_render_pass(target->render_pass);
-    struct wlr_texture *src_tex =
-        ky_opengl_texture_from_buffer(&blur_config.renderer->wlr_renderer, gl_pass->buffer->buffer);
-    data->current_output_texture = ky_opengl_texture_from_wlr_texture(src_tex);
 
     struct blur_output_data *output_data = NULL, *exits_data;
     wl_list_for_each(exits_data, &data->output_data, link) {
@@ -1102,11 +1108,6 @@ static bool blur_frame_render_end(struct effect_entity *entity,
                                   struct ky_scene_render_target *target)
 {
     struct blur_data *data = entity->user_data;
-
-    if (data->current_output_texture) {
-        wlr_texture_destroy(&data->current_output_texture->wlr_texture);
-        data->current_output_texture = NULL;
-    }
 
     struct blur_output_data *output_data = data->current_output_data;
     if (!output_data || !output_data->output_buffer ||
