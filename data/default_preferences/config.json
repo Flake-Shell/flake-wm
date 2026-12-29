@@ -156,13 +156,13 @@
             "XF86MonBrightnessUp": {
                 "enable": true,
                 "actiontype": "command",
-                "command": "brightnessctl set +5%",
+                "command": "bash -c \"dbus-send --session --dest=com.deepin.daemon.Display --type=method_call /com/deepin/daemon/Display com.deepin.daemon.Display.ChangeBrightness boolean:true ; dbus-send --session --dest=com.deepin.dde.osd --type=method_call / com.deepin.dde.osd.ShowOSD string:'BrightnessUp'\"",
                 "desc": "brightness up"
             },
             "XF86MonBrightnessDown": {
                 "enable": true,
                 "actiontype": "command",
-                "command": "brightnessctl set 5%-",
+                "command": "bash -c \"dbus-send --session --dest=com.deepin.daemon.Display --type=method_call /com/deepin/daemon/Display com.deepin.daemon.Display.ChangeBrightness boolean:false ; dbus-send --session --dest=com.deepin.dde.osd --type=method_call / com.deepin.dde.osd.ShowOSD string:'BrightnessDown'\"",
                 "desc": "brightness down"
             },
             "Ctrl+Alt+t:no": {
