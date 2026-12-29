@@ -16,6 +16,7 @@
 
 #include "backend/backend.h"
 #include "backend/fbdev.h"
+#include "src/backend/primary_gpu/primary_gpu.h"
 #include "util/time.h"
 
 #define WAIT_SESSION_TIMEOUT 10000 // ms
@@ -362,6 +363,18 @@ out:
 }
 #endif
 
+static struct wlr_backend *native_backend_autocreate(struct wl_display *display,
+                                                     struct wlr_session **session_ptr)
+{
+    bool primary_selected = primary_gpu_prepare();
+    struct wlr_backend *backend =
+        wlr_backend_autocreate(wl_display_get_event_loop(display), session_ptr);
+    if (primary_selected) {
+        primary_gpu_finish(backend, *session_ptr);
+    }
+    return backend;
+}
+
 struct wlr_backend *ky_backend_autocreate(struct wl_display *display,
                                           struct wlr_session **session_ptr)
 {
@@ -377,11 +390,11 @@ struct wlr_backend *ky_backend_autocreate(struct wl_display *display,
 #if HAVE_FBDEV
     struct wlr_backend *backend = NULL;
     if (find_drm_cards(display)) {
-        backend = wlr_backend_autocreate(wl_display_get_event_loop(display), session_ptr);
+        backend = native_backend_autocreate(display, session_ptr);
     }
     return backend ? backend : ky_fbdev_backend_create(display, session_ptr);
 #else
     /* no framebuffer fallback to probe for (FreeBSD) */
-    return wlr_backend_autocreate(wl_display_get_event_loop(display), session_ptr);
+    return native_backend_autocreate(display, session_ptr);
 #endif
 }

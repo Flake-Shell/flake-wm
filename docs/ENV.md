@@ -10,7 +10,8 @@ flakewm合成器支持多个环境变量，可对内部流程进行修改。
 
 * *KYWC_BACKEND*：设置显示后端，可选值为：fbdev
 * *KYWC_FB_DEVICES*：设置FBDEV后端输出节点，如/dev/fb0:/dev/fb1
-* *WLR_DRM_DEVICES*：设置DRM后端输出节点，如/dev/dri/card1:/dev/dri/card0，第一个设备为默认渲染设备
+* *WLR_DRM_DEVICES*：设置DRM后端输出节点，如/dev/dri/card1:/dev/dri/card0，第一个设备为默认渲染设备。设置后不再处理显卡热插拔，且优先于FLAKEWM_PRIMARY_GPU
+* *FLAKEWM_PRIMARY_GPU*：选择渲染所有输出的主显卡，重新登录后生效，其他显卡上的输出由主显卡渲染后拷贝显示。可以是设备节点（如/dev/dri/by-path/pci-0000:03:00.0-card）、PCI地址（如0000:03:00.0或pci-0000_03_00_0）或内核驱动名（如amdgpu）。优先于config.json里的gpu.primary；找不到时使用默认主显卡。注意：flakewm退出时会重写用户的config.json，请在注销后修改gpu.primary，或修改/etc/flakewm/config.json
 
 ## 渲染
 

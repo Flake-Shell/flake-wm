@@ -20,6 +20,8 @@ target_sources(flakewm PRIVATE
 # backend
 target_sources(flakewm PRIVATE
   backend/backend.c
+  backend/primary_gpu/primary_gpu.cc
+  backend/primary_gpu/selection.cc
 )
 
 if(HAVE_FBDEV)
@@ -589,6 +591,13 @@ add_executable(material-overview-grid-test
   shell/material/present_windows/overview_grid.cc)
 target_include_directories(material-overview-grid-test PRIVATE "${PROJECT_SOURCE_DIR}")
 add_test(NAME material-overview-grid COMMAND material-overview-grid-test)
+
+add_executable(primary-gpu-selection-test
+  "${PROJECT_SOURCE_DIR}/tests/primary-gpu-selection.cc"
+  backend/primary_gpu/selection.cc)
+target_include_directories(primary-gpu-selection-test PRIVATE "${PROJECT_SOURCE_DIR}")
+target_link_libraries(primary-gpu-selection-test PRIVATE absl::strings)
+add_test(NAME primary-gpu-selection COMMAND primary-gpu-selection-test)
 
 add_test(NAME material-shell-option COMMAND flakewm --use-material-shell --version)
 

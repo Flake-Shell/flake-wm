@@ -55,9 +55,13 @@ extern "C" {
 #include "include/render/pixel_format.h"
 #undef static
 
+#include <wlr/backend/drm.h>
+#include <wlr/backend/multi.h>
+#include <wlr/backend/session.h>
 #include <wlr/types/wlr_output_layout.h>
 #include <wlr/util/box.h>
 
+#include "include/config.h"
 #include "include/input/cursor.h"
 #include "include/input/input.h"
 #include "include/input/keyboard.h"

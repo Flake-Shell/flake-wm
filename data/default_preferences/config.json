@@ -11,6 +11,9 @@
     "security": {
         "preview_excluded_app_ids": []
     },
+    "gpu": {
+        "primary": ""
+    },
     "outputs": {},
     "layouts": {},
     "Inputs": {},

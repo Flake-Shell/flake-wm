@@ -638,6 +638,12 @@ static struct output *output_create(const char *name, struct wlr_output *wlr_out
     output_manager_configure_outputs();
     output->initialized = true;
 
+    /* The backend reports an output lit by the previous session as enabled. If our own
+     * first commit failed, it has no scene output and must not be announced as enabled. */
+    if (!output->scene_output) {
+        output->base.state.enabled = false;
+    }
+
     output_init_quirks(output);
     output_init_hotplug_mode_update(output);
 
