@@ -1,3 +1,9 @@
+flakewm (3.1.0-gxde6) UNRELEASED; urgency=medium
+
+  * 对于Fedora 45，允许在/usr/lib64寻找DTK
+
+ -- CharOfString <root@charofstring.cc>  Fri, 01 Jan 2027 01:31:33 -0600
+
 flakewm (3.1.0-gxde5) UNRELEASED; urgency=medium
 
   [ shenmo ]
