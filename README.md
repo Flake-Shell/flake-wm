@@ -153,7 +153,7 @@ The compositor compiles both layouts into the same binary and selects one at sta
 
 This prerequisite has a code guard: at startup it checks whether the first request in the vendored XML is `get_wallpaper_context`; if not, it logs an `ERROR` indicating the switch has become invalid and serves the vendored table as-is. It targets changes like "the request still exists but its position changed", which compile but silently shift all opcodes; the case where the entire request is deleted won't even compile, so it never reaches this guard.
 
-The default behavior is **automatic detection**: at startup it scans the installed `libdtk*gui` (checking both Qt5 and Qt6, including multiarch paths) to see whether they still reference `treeland_personalization_wallpaper_context_v1`. This is more accurate than checking the protocol package version, because XML is only a compile-time input. When no DTK can be detected (build chroot, minimal install), it falls back to checking `/usr/share/treeland-protocols`, and if that also fails, it defaults to 0.5.8.
+The default behavior is **automatic detection**: at startup it scans the installed `libdtk*gui` (checking both Qt5 and Qt6 in `/usr/lib`, multiarch paths, and `/usr/lib64` on Fedora and other multilib systems) to see whether they still reference `treeland_personalization_wallpaper_context_v1`. This is more accurate than checking the protocol package version, because XML is only a compile-time input. When no DTK can be detected (build chroot, minimal install), it falls back to checking `/usr/share/treeland-protocols`, and if that also fails, it defaults to 0.5.8.
 
 In theory no forced setting is needed, but if you really must, just set an environment variable — change one line in `startflakewm` and log in again:
 

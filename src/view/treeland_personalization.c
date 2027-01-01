@@ -1493,10 +1493,11 @@ static bool file_contains(const char *path, const char *needle)
 /* DTK drives this protocol on GXDE, so its build is the one to match. Its
  * generated code carries the interface name of every request it can issue,
  * which makes the string a reliable stand-in for "which XML was this built
- * against". Both the Qt5 and the Qt6 stack are probed, multiarch included. */
+ * against". Both the Qt5 and the Qt6 stack are probed, including multiarch
+ * paths and the lib64 directory used by Fedora and other multilib systems. */
 static const char *const dtk_lib_patterns[] = {
-    "/usr/lib/libdtk6gui.so.*", "/usr/lib/*/libdtk6gui.so.*",
-    "/usr/lib/libdtkgui.so.*",  "/usr/lib/*/libdtkgui.so.*",
+    "/usr/lib/libdtk6gui.so.*", "/usr/lib/*/libdtk6gui.so.*", "/usr/lib64/libdtk6gui.so.*",
+    "/usr/lib/libdtkgui.so.*",  "/usr/lib/*/libdtkgui.so.*",  "/usr/lib64/libdtkgui.so.*",
 };
 
 static bool layout_from_env(enum personalization_layout *layout)
