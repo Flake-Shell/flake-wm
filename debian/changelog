@@ -1,3 +1,9 @@
+flakewm (3.1.0-gxde7) UNRELEASED; urgency=medium
+
+  * Share reserved panel space between mirrored outputs
+
+ -- CharOfString <root@charofstring.cc>  Sat, 02 Jan 2027 05:03:41 -0600
+
 flakewm (3.1.0-gxde6) UNRELEASED; urgency=medium
 
   * 对于Fedora 45，允许在/usr/lib64寻找DTK
