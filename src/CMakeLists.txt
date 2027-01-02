@@ -877,6 +877,21 @@ if(WLCOM_TEST_DBUS_RUN_SESSION AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
       SKIP_RETURN_CODE 77)
   endforeach()
 
+  if(WLCOM_WLR_LAYER_SHELL AND WLCOM_WLR_OUTPUT)
+    # A panel on one of two mirrored outputs reserves its space on both.
+    add_executable(mirrored-usable-area-test
+      "${PROJECT_SOURCE_DIR}/tests/mirrored-usable-area.c")
+    target_compile_definitions(mirrored-usable-area-test PRIVATE _GNU_SOURCE)
+    target_link_libraries(mirrored-usable-area-test PRIVATE wlcom-client-protocol-xdg-shell
+      wlcom-client-protocol-zwlr-layer-shell-v1
+      wlcom-client-protocol-wlr-output-management-v1 PkgConfig::WAYLAND_CLIENT)
+    add_test(NAME mirrored-usable-area
+      COMMAND "${WLCOM_TEST_DBUS_RUN_SESSION}" ${_test_bus} -- sh "${_headless_client}"
+        "$<TARGET_FILE:flakewm>" pixman 0 - "$<TARGET_FILE:mirrored-usable-area-test>")
+    set_tests_properties(mirrored-usable-area PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77
+      ENVIRONMENT FLAKEWM_TEST_OUTPUTS=2)
+  endif()
+
   if(HAVE_XWAYLAND)
     add_executable(xwayland-association-test
       "${PROJECT_SOURCE_DIR}/tests/xwayland-association.c")

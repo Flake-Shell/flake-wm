@@ -186,6 +186,7 @@ set(client_only_protocols
   viewporter ${WL_PROTOCOL_DIR}/stable/viewporter/viewporter.xml
   linux-dmabuf-v1 ${WL_PROTOCOL_DIR}/stable/linux-dmabuf/linux-dmabuf-v1.xml
   linux-drm-syncobj-v1 ${WL_PROTOCOL_DIR}/staging/linux-drm-syncobj/linux-drm-syncobj-v1.xml
+  wlr-output-management-v1 "${PROJECT_SOURCE_DIR}/libs/wlroots/protocol/wlr-output-management-unstable-v1.xml"
 )
 list(LENGTH client_only_protocols client_only_length)
 math(EXPR client_only_last "${client_only_length} - 1")

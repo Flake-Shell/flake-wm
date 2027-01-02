@@ -35,7 +35,10 @@ struct output {
 
     /* effective geometry in layout coord */
     struct kywc_box geometry;
+    /* geometry without the space reserved here or on a mirrored output */
     struct kywc_box usable_area;
+    /* geometry without the space reserved on this output only */
+    struct kywc_box own_usable_area;
 
     struct {
         /* emit when output is disabled: off or destroy */

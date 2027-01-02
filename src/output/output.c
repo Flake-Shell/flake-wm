@@ -36,6 +36,14 @@ static char *unknown = " ";
 #define HOTPLUG_MODE_UPDATE_INTERVAL_MS 250
 
 static bool output_sync_committed_state(struct output *output, bool enabled);
+static void output_sync_other_usable_areas(struct output *output);
+
+#ifndef MIN
+#define MIN(a, b) (((a) < (b)) ? (a) : (b))
+#endif
+#ifndef MAX
+#define MAX(a, b) (((a) > (b)) ? (a) : (b))
+#endif
 
 struct output *output_from_kywc_output(struct kywc_output *kywc_output)
 {
@@ -877,6 +885,7 @@ static void output_destroy(struct output *output)
     wl_signal_emit_mutable(&kywc_output->events.destroy, NULL);
 
     wl_list_remove(&output->link);
+    output_sync_other_usable_areas(output);
     /* get layouts configure outputs */
     output_manager_get_layout_configs(output_manager);
     /* copy colortemp and brightness to pending */
@@ -1707,8 +1716,11 @@ static void output_update_geometry(struct output *output, struct kywc_box *box)
     box->height /= state->scale;
 }
 
-static void output_do_update_usable_area(struct output *output, struct kywc_box *usable)
+static void output_update_own_usable_area(struct output *output)
 {
+    struct kywc_box area;
+    struct kywc_box *usable = &area;
+
     *usable = output->geometry;
     wl_signal_emit_mutable(&output->events.update_usable_area, usable);
     usable->width = usable->width > 0 ? usable->width : 0;
@@ -1716,6 +1728,35 @@ static void output_do_update_usable_area(struct output *output, struct kywc_box 
     wl_signal_emit_mutable(&output->events.update_late_usable_area, usable);
     usable->width = usable->width > 0 ? usable->width : 0;
     usable->height = usable->height > 0 ? usable->height : 0;
+    output->own_usable_area = area;
+}
+
+/*
+ * Outputs with the same geometry show the same picture, but a panel belongs to
+ * one of them only. Its space has to be kept free on all of them, or windows
+ * that belong to another one are maximized behind the panel.
+ */
+static void output_get_shared_usable_area(struct output *output, struct kywc_box *usable)
+{
+    *usable = output->own_usable_area;
+
+    struct output *other;
+    wl_list_for_each(other, &output_manager->outputs, link) {
+        if (other == output || other->base.destroying || !other->base.state.enabled ||
+            !kywc_box_equal(&other->geometry, &output->geometry)) {
+            continue;
+        }
+
+        const struct kywc_box *own = &other->own_usable_area;
+        int left = MAX(usable->x, own->x);
+        int top = MAX(usable->y, own->y);
+        int right = MIN(usable->x + usable->width, own->x + own->width);
+        int bottom = MIN(usable->y + usable->height, own->y + own->height);
+        usable->x = left;
+        usable->y = top;
+        usable->width = MAX(right - left, 0);
+        usable->height = MAX(bottom - top, 0);
+    }
 }
 
 static void output_emit_usable_area(struct output *output)
@@ -1729,6 +1770,31 @@ static void output_emit_usable_area(struct output *output)
     wl_signal_emit_mutable(&output->events.usable_area, NULL);
 }
 
+static void output_sync_usable_area(struct output *output)
+{
+    struct kywc_box usable_area;
+
+    output_get_shared_usable_area(output, &usable_area);
+    if (kywc_box_equal(&output->usable_area, &usable_area)) {
+        return;
+    }
+
+    output->usable_area = usable_area;
+    output_emit_usable_area(output);
+}
+
+/* output was changed, or stopped or started being a mirror of another one */
+static void output_sync_other_usable_areas(struct output *output)
+{
+    struct output *other;
+    wl_list_for_each(other, &output_manager->outputs, link) {
+        if (other == output || other->base.destroying || !other->base.state.enabled) {
+            continue;
+        }
+        output_sync_usable_area(other);
+    }
+}
+
 void output_update_usable_area(struct kywc_output *kywc_output)
 {
     /* no need to update usable area when disabled or destroyed */
@@ -1737,15 +1803,10 @@ void output_update_usable_area(struct kywc_output *kywc_output)
     }
 
     struct output *output = output_from_kywc_output(kywc_output);
-    struct kywc_box usable_area;
 
-    output_do_update_usable_area(output, &usable_area);
-    if (kywc_box_equal(&output->usable_area, &usable_area)) {
-        return;
-    }
-
-    output->usable_area = usable_area;
-    output_emit_usable_area(output);
+    output_update_own_usable_area(output);
+    output_sync_usable_area(output);
+    output_sync_other_usable_areas(output);
 }
 
 static bool output_manager_is_sorted(void)
@@ -1812,7 +1873,8 @@ static bool output_sync_committed_state(struct output *output, bool enabled)
         geometry_changed = !kywc_box_equal(&geo, &output->geometry);
         /* only update usable area when geometry changed */
         if (!old.enabled || geometry_changed) {
-            output_do_update_usable_area(output, &geo);
+            output_update_own_usable_area(output);
+            output_get_shared_usable_area(output, &geo);
             if (!kywc_box_equal(&geo, &output->usable_area)) {
                 output->usable_area = geo;
                 usable_area_changed = true;
@@ -1839,6 +1901,7 @@ static bool output_sync_committed_state(struct output *output, bool enabled)
         if (!current->enabled) {
             wl_signal_emit_mutable(&kywc_output->events.off, NULL);
             wl_signal_emit_mutable(&output->events.disable, NULL);
+            output_sync_other_usable_areas(output);
             return true;
         } else {
             wl_signal_emit_mutable(&kywc_output->events.on, NULL);
@@ -1855,6 +1918,10 @@ static bool output_sync_committed_state(struct output *output, bool enabled)
 
     if (usable_area_changed) {
         output_emit_usable_area(output);
+    }
+
+    if (geometry_changed || current->enabled != old.enabled) {
+        output_sync_other_usable_areas(output);
     }
 
     if (kywc_output->prop.capabilities & KYWC_OUTPUT_CAPABILITY_POWER &&
@@ -2078,13 +2145,6 @@ struct kywc_output *kywc_output_at_point(double lx, double ly)
 
     return wlr_output ? &output_from_wlr_output(wlr_output)->base : NULL;
 }
-
-#ifndef MIN
-#define MIN(a, b) (((a) < (b)) ? (a) : (b))
-#endif
-#ifndef MAX
-#define MAX(a, b) (((a) > (b)) ? (a) : (b))
-#endif
 
 void output_layout_get_size(int *width, int *height)
 {
